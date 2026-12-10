@@ -1,6 +1,7 @@
 // Bevy systems typically have many parameters and complex query types.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod animal_bodies;
 mod config;
 mod economy;
 mod enemy;

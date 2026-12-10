@@ -11,6 +11,7 @@ use crate::i18n::{Key, tr};
 use crate::map::{HEIGHT, WIDTH};
 use crate::settings::Settings;
 use crate::tower::{AnimalSprites, cursor_world_pos, projectile_color};
+use crate::ui::animal_detail::DetailAnimal;
 use crate::ui::menu::MenuModal;
 use crate::ui::{GOLD, MENU_BORDER, MENU_PANEL, set_text};
 use crate::view::MainCamera;
@@ -25,18 +26,6 @@ const SPEED_FACTOR: f32 = 0.6;
 /// Center line of the menu path.
 fn path_y(x: f32) -> f32 {
     -232.0 + 18.0 * (x / 150.0).sin()
-}
-
-/// Width / height of the animal sprites.
-fn aspect(kind: AnimalKind) -> f32 {
-    match kind {
-        AnimalKind::Monkey => 336.0 / 285.0,
-        AnimalKind::Hippo => 294.0 / 293.0,
-        AnimalKind::Giraffe => 334.0 / 350.0,
-        AnimalKind::Elephant => 376.0 / 310.0,
-        AnimalKind::Snake => 284.0 / 321.0,
-        AnimalKind::Parrot => 284.0 / 285.0,
-    }
 }
 
 #[derive(Resource)]
@@ -129,6 +118,7 @@ enum TooltipText {
     Name,
     Desc,
     Cost,
+    Hint,
 }
 
 pub struct TitlePlugin;
@@ -387,7 +377,7 @@ fn spawn_scene(
                 },
                 Sprite {
                     image: sprites.get(kind),
-                    custom_size: Some(Vec2::new(ANIMAL_HEIGHT * aspect(kind), ANIMAL_HEIGHT)),
+                    custom_size: Some(Vec2::new(ANIMAL_HEIGHT * kind.aspect(), ANIMAL_HEIGHT)),
                     ..default()
                 },
                 Transform::from_translation(base.extend(2.0 - y * 0.001)),
@@ -519,6 +509,7 @@ fn spawn_tooltip(c: &mut Commands) {
             line(TooltipText::Name, 24.0, GOLD),
             line(TooltipText::Desc, 16.0, Color::WHITE),
             line(TooltipText::Cost, 18.0, GOLD),
+            line(TooltipText::Hint, 14.0, Color::srgba(1.0, 1.0, 1.0, 0.6)),
         ],
     ));
 }
@@ -817,6 +808,8 @@ fn hover_animals(
     ring: Single<(&mut Transform, &mut Visibility), (With<RangeRing>, Without<Tooltip>)>,
     tooltip: Single<(&mut Node, &mut Visibility), (With<Tooltip>, Without<RangeRing>)>,
     mut texts: Query<(&TooltipText, &mut Text)>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut detail: ResMut<DetailAnimal>,
 ) {
     let cursor = cursor_world_pos(&window, *camera).filter(|_| modals.is_empty());
     let dt = time.delta_secs();
@@ -837,6 +830,9 @@ fn hover_animals(
         tip_vis.set_if_neq(Visibility::Hidden);
         return;
     };
+    if mouse.just_pressed(MouseButton::Left) {
+        detail.0 = AnimalKind::ALL.iter().position(|k| *k == kind);
+    }
     let range = kind.info().base.range * 1.3;
     ring_tf.translation = pos.extend(1.5);
     ring_tf.scale = Vec3::splat(range);
@@ -855,6 +851,7 @@ fn hover_animals(
             TooltipText::Name => Key::AnimalName(kind),
             TooltipText::Desc => Key::AnimalDesc(kind),
             TooltipText::Cost => Key::Cost(kind.info().cost),
+            TooltipText::Hint => Key::ClickForDetails,
         };
         set_text(&mut text, tr(&key, lang));
     }

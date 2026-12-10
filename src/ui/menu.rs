@@ -1,6 +1,7 @@
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 
+use super::animals_panel::open_animals;
 use super::fade::Transition;
 use super::settings_panel::open_settings;
 use super::{
@@ -8,8 +9,10 @@ use super::{
     spawn_modal,
 };
 use crate::GameState;
+use crate::config::AnimalKind;
 use crate::i18n::{Key, Lang, t};
 use crate::settings::{NewRecord, Settings};
+use crate::tower::AnimalSprites;
 use crate::wave::Waves;
 
 /// Dialog on top of the main menu (settings, credits). Blocks the scene hover.
@@ -27,7 +30,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(GameState::GameOver), show_game_over)
             .add_systems(
                 Update,
-                (sync_lang_chips, play_with_enter).run_if(in_state(GameState::Menu)),
+                (sync_lang_chips, play_with_enter, wiggle_heads).run_if(in_state(GameState::Menu)),
             );
     }
 }
@@ -50,7 +53,7 @@ fn play_with_enter(
     }
 }
 
-fn show_menu(mut commands: Commands, settings: Res<Settings>) {
+fn show_menu(mut commands: Commands, settings: Res<Settings>, sprites: Res<AnimalSprites>) {
     let lang = settings.lang;
     let root = commands
         .spawn((
@@ -114,15 +117,43 @@ fn show_menu(mut commands: Commands, settings: Res<Settings>) {
     )
     .insert(UiAnim::pop(0.35))
     .observe(go_to(GameState::Playing));
+    let row = commands
+        .spawn((
+            Node {
+                column_gap: px(14),
+                ..default()
+            },
+            ChildOf(column),
+        ))
+        .id();
     menu_button(
         &mut commands,
-        column,
-        (t(Key::Settings, lang, 26.0), TEXT_SHADOW),
+        row,
+        animal_heads(&sprites),
         MENU_WOOD,
-        280.0,
+        220.0,
         56.0,
     )
     .insert(UiAnim::pop(0.42))
+    .observe(
+        |click: On<PointerClick>,
+         mut commands: Commands,
+         settings: Res<Settings>,
+         sprites: Res<AnimalSprites>| {
+            if click.button == PointerButton::Primary {
+                open_animals(&mut commands, settings.lang, &sprites);
+            }
+        },
+    );
+    menu_button(
+        &mut commands,
+        row,
+        (t(Key::Settings, lang, 26.0), TEXT_SHADOW),
+        MENU_WOOD,
+        220.0,
+        56.0,
+    )
+    .insert(UiAnim::pop(0.46))
     .observe(
         |click: On<PointerClick>, mut commands: Commands, settings: Res<Settings>| {
             if click.button == PointerButton::Primary {
@@ -225,6 +256,63 @@ fn show_menu(mut commands: Commands, settings: Res<Settings>) {
             }
         },
     );
+}
+
+/// Wiggling head on the animals button.
+#[derive(Component)]
+struct Head(f32);
+
+/// Button label: a little group of animal heads instead of text.
+fn animal_heads(sprites: &AnimalSprites) -> impl Bundle {
+    let head = |kind: AnimalKind, size: f32, phase: f32| {
+        (
+            Head(phase),
+            ImageNode::new(sprites.get(kind)),
+            Node {
+                height: px(size),
+                margin: UiRect::horizontal(px(-6)),
+                ..default()
+            },
+            UiTransform::default(),
+        )
+    };
+    (
+        Node {
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        Pickable::IGNORE,
+        children![
+            head(AnimalKind::Monkey, 50.0, 0.0),
+            (head(AnimalKind::Elephant, 64.0, 1.0), ZIndex(1)),
+            head(AnimalKind::Parrot, 50.0, 2.0),
+        ],
+    )
+}
+
+/// The heads wiggle while the animals button is hovered.
+fn wiggle_heads(
+    time: Res<Time<Real>>,
+    mut heads: Query<(&Head, &ChildOf, &mut UiTransform)>,
+    parents: Query<&ChildOf>,
+    buttons: Query<&UiButton>,
+) {
+    let t = time.elapsed_secs();
+    for (head, parent, mut tf) in &mut heads {
+        let hovered = parents
+            .get(parent.parent())
+            .and_then(|button| buttons.get(button.parent()))
+            .is_ok_and(|b| b.is_hovered());
+        let target = if hovered {
+            (t * 10.0 + head.0 * 1.7).sin() * 0.18
+        } else {
+            0.0
+        };
+        let current = tf.rotation.as_radians();
+        let next = current + (target - current) * (time.delta_secs() * 14.0).min(1.0);
+        tf.rotation = Rot2::radians(next);
+        tf.translation = Val2::px(0.0, if hovered { -4.0 } else { 0.0 });
+    }
 }
 
 fn sync_lang_chips(settings: Res<Settings>, mut chips: Query<(&LangChip, &mut UiButton)>) {

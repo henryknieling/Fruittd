@@ -1,3 +1,5 @@
+pub mod animal_detail;
+mod animals_panel;
 pub mod fade;
 mod hud;
 pub mod menu;
@@ -27,6 +29,10 @@ pub struct UiButton {
 }
 
 impl UiButton {
+    pub fn is_hovered(&self) -> bool {
+        self.hovered
+    }
+
     pub fn new(base: Color) -> Self {
         Self {
             enabled: true,
@@ -51,6 +57,8 @@ impl Plugin for UiPlugin {
                 pause::PausePlugin,
                 settings_panel::SettingsPanelPlugin,
                 fade::FadePlugin,
+                animals_panel::AnimalsPanelPlugin,
+                animal_detail::AnimalDetailPlugin,
             ));
     }
 }
@@ -120,8 +128,14 @@ pub fn spawn_button<'a>(
         BackgroundColor(base),
         ChildOf(parent),
     ));
+    button.with_child(label);
+    make_hoverable(&mut button);
     button
-        .with_child(label)
+}
+
+/// Tracks the hover state for a `UiButton`.
+pub fn make_hoverable(button: &mut EntityCommands) {
+    button
         .observe(|over: On<PointerOver>, mut q: Query<&mut UiButton>| {
             if let Ok(mut b) = q.get_mut(over.entity) {
                 b.hovered = true;
@@ -132,7 +146,6 @@ pub fn spawn_button<'a>(
                 b.hovered = false;
             }
         });
-    button
 }
 
 pub const MENU_GREEN: Color = Color::srgb(0.36, 0.68, 0.27);
