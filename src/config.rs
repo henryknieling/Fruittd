@@ -24,6 +24,15 @@ pub struct FruitStats {
 }
 
 impl FruitKind {
+    pub const ALL: [FruitKind; 6] = [
+        FruitKind::Grape,
+        FruitKind::Strawberry,
+        FruitKind::Banana,
+        FruitKind::Apple,
+        FruitKind::Pineapple,
+        FruitKind::Watermelon,
+    ];
+
     /// Large fruits (apple and up) take bonus damage from some upgrades.
     pub fn is_big(self) -> bool {
         self >= FruitKind::Apple

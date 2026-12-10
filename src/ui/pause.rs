@@ -3,6 +3,8 @@
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 
+use crate::audio::{PlaySfx, Sfx};
+
 use super::fade::Transition;
 use super::settings_panel::{SettingsPanel, open_settings};
 use super::{GOLD, MENU_GREEN, MENU_RED, MENU_WOOD, TEXT_SHADOW, UiAnim, menu_button, spawn_modal};
@@ -41,6 +43,7 @@ fn toggle_pause(
     selected: Res<SelectedTower>,
     menus: Query<Entity, With<PauseMenu>>,
     panels: Query<(), With<SettingsPanel>>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     let esc = keys.just_pressed(KeyCode::Escape);
     if !(esc || keys.just_pressed(KeyCode::KeyP)) || !panels.is_empty() {
@@ -49,10 +52,12 @@ fn toggle_pause(
     if let Some(menu) = menus.iter().next() {
         commands.entity(menu).despawn();
         time.unpause();
+        sfx.write(PlaySfx(Sfx::Close));
     } else if !esc || (placing.0.is_none() && selected.0.is_none()) {
         // Esc first cancels building or the selection.
         time.pause();
         open_pause_menu(&mut commands, &settings);
+        sfx.write(PlaySfx(Sfx::Open));
     }
 }
 

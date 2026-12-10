@@ -124,11 +124,13 @@ Alle Upgrades mit Namen, Preis und Wirkung stehen in `src/upgrades.rs` und im Sp
 ```
 assets/
 ├── animals/       Tier-Grafiken (Kenney Animal Pack)
+├── audio/         Musik und Sounds (erzeugt mit tools/gen_audio.py)
 └── fonts/         Schrift (Fira Sans)
 src/
 ├── main.rs        App-Setup, Spielzustände (Menü, Spiel, Game Over), Neustart
 ├── view.rs        Kameras, 16:9-Letterbox und UI-Skalierung
-├── settings.rs    Einstellungen und Bestwert speichern, Lautstärke-Gerüst, Vollbild
+├── settings.rs    Einstellungen und Bestwert speichern, Vollbild
+├── audio.rs       Musik mit Überblendung, Sounds mit Drosselung und Stimmen-Limit
 ├── i18n.rs        Übersetzungen (Deutsch/Englisch) für die Menüs
 ├── title.rs       Lebendige Szene im Hauptmenü
 ├── fruit_art.rs   Gezeichnete Frucht-Grafiken mit Gesichtern
@@ -152,7 +154,19 @@ src/
     ├── settings_panel.rs Einstellungen (Lautstärke, Vollbild, Sprache)
     ├── pause.rs   Pausemenü
     └── fade.rs    Überblendungen zwischen den Bildschirmen
+tools/
+└── gen_audio.py   Erzeugt alle Sounds und die Musik (Python + numpy)
 ```
+
+## Audio
+
+Alle Sounds laufen über `src/audio.rs`. Spielcode schickt nur eine Nachricht, z. B. `PlaySfx(Sfx::Place)`.
+
+- **Musik:** ruhiger Menü-Track, schnellerer Spiel-Track. Wechsel mit 1,5 s Überblendung. In der Pause und bei wichtigen Ereignissen (Welle, Boss, Game Over) wird die Musik leiser.
+- **Sounds:** jeder Sound hat Mindestabstand, maximale Anzahl gleichzeitig und leichte Zufalls-Tonhöhe. Bei vielen Sounds werden Schüsse und kleine Squishes zuerst weggelassen.
+- **Regler:** Gesamt, Musik, Spiel, Menüs. Änderungen wirken sofort und werden gespeichert.
+- **Browser:** Ton startet nach dem ersten Klick oder Tastendruck (Skript in `index.html`).
+- **Neu erzeugen:** `python3 tools/gen_audio.py` (braucht `numpy`).
 
 **Anpassen:**
 - Balancing: `src/config.rs` und `src/upgrades.rs`
@@ -162,6 +176,7 @@ src/
 ## Credits
 
 - Tier-Grafiken: [Animal Pack](https://kenney.nl/assets/animal-pack) von Kenney (CC0)
+- Musik und Sounds: selbst erzeugt mit `tools/gen_audio.py` (CC0, siehe `assets/audio/LICENSE.md`)
 - Schrift: [Fira Sans](https://github.com/mozilla/Fira) von Mozilla (SIL Open Font License 1.1)
 
 ## Roadmap
@@ -176,7 +191,7 @@ src/
 - [x] Startmenü, Pausen zwischen Wellen, Neustart
 - [x] Animiertes Hauptmenü, Einstellungen, Pausemenü, Bestwert
 - [x] Grafiken für die Früchte
-- [ ] Sound (Lautstärke-Regler sind schon da)
+- [x] Musik (Menü und Spiel) und Sounds
 - [ ] Spielstand speichern / Fortsetzen
 - [ ] Englische Texte im Spiel (Shop, Upgrades)
 - [ ] Balancing der Upgrades

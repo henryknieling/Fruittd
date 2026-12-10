@@ -1,6 +1,5 @@
 //! Player settings and the high score, saved in localStorage (web) or a file (desktop).
 
-use bevy::audio::Volume;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
@@ -11,7 +10,10 @@ pub struct Settings {
     /// Volumes from 0.0 to 1.0.
     pub master: f32,
     pub music: f32,
+    /// Gameplay sounds (towers, fruits, waves).
     pub sfx: f32,
+    /// Menu and button sounds.
+    pub ui: f32,
     pub fullscreen: bool,
     pub lang: Lang,
     /// Highest wave survived.
@@ -24,6 +26,7 @@ impl Default for Settings {
             master: 0.8,
             music: 0.7,
             sfx: 0.8,
+            ui: 0.7,
             fullscreen: false,
             lang: Lang::De,
             best_wave: 0,
@@ -34,10 +37,11 @@ impl Default for Settings {
 impl Settings {
     fn serialize(&self) -> String {
         format!(
-            "master={}\nmusic={}\nsfx={}\nfullscreen={}\nlang={}\nbest_wave={}\n",
+            "master={}\nmusic={}\nsfx={}\nui={}\nfullscreen={}\nlang={}\nbest_wave={}\n",
             self.master,
             self.music,
             self.sfx,
+            self.ui,
             self.fullscreen,
             self.lang.code(),
             self.best_wave
@@ -53,6 +57,7 @@ impl Settings {
                 "master" => s.master = volume().unwrap_or(s.master),
                 "music" => s.music = volume().unwrap_or(s.music),
                 "sfx" => s.sfx = volume().unwrap_or(s.sfx),
+                "ui" => s.ui = volume().unwrap_or(s.ui),
                 "fullscreen" => s.fullscreen = value == "true",
                 "lang" => s.lang = Lang::from_code(value).unwrap_or(s.lang),
                 "best_wave" => s.best_wave = value.parse().unwrap_or(0),
@@ -61,29 +66,11 @@ impl Settings {
         }
         s
     }
-
-    pub fn music_volume(&self) -> Volume {
-        Volume::Linear(self.master * self.music)
-    }
-
-    pub fn sfx_volume(&self) -> Volume {
-        Volume::Linear(self.master * self.sfx)
-    }
 }
 
 /// Set when the last game beat the high score.
 #[derive(Resource, Default)]
 pub struct NewRecord(pub bool);
-
-/// Audio channels. Spawn sounds with one of these markers so they follow
-/// the volume settings, e.g. `(AudioPlayer(handle), Sfx, PlaybackSettings::DESPAWN)`.
-#[derive(Component)]
-#[allow(dead_code, reason = "audio scaffolding, no sounds yet")]
-pub struct Music;
-
-#[derive(Component)]
-#[allow(dead_code, reason = "audio scaffolding, no sounds yet")]
-pub struct Sfx;
 
 pub struct SettingsPlugin;
 
@@ -95,9 +82,8 @@ impl Plugin for SettingsPlugin {
             .add_systems(OnEnter(GameState::GameOver), record_best_wave)
             .add_systems(
                 Update,
-                (save, apply_fullscreen, apply_volume).run_if(resource_changed::<Settings>),
-            )
-            .add_systems(Update, init_volume);
+                (save, apply_fullscreen).run_if(resource_changed::<Settings>),
+            );
     }
 }
 
@@ -136,36 +122,6 @@ fn apply_fullscreen(settings: Res<Settings>, mut window: Single<&mut Window, Wit
     let mode = fullscreen_mode(settings.fullscreen);
     if window.mode != mode {
         window.mode = mode;
-    }
-}
-
-fn apply_volume(
-    settings: Res<Settings>,
-    mut music: Query<&mut AudioSink, (With<Music>, Without<Sfx>)>,
-    mut sfx: Query<&mut AudioSink, (With<Sfx>, Without<Music>)>,
-) {
-    for mut sink in &mut music {
-        sink.set_volume(settings.music_volume());
-    }
-    for mut sink in &mut sfx {
-        sink.set_volume(settings.sfx_volume());
-    }
-}
-
-/// Gives newly started sounds the volume of their channel.
-fn init_volume(
-    settings: Res<Settings>,
-    mut sinks: Query<
-        (&mut AudioSink, Has<Music>),
-        (Or<(With<Music>, With<Sfx>)>, Added<AudioSink>),
-    >,
-) {
-    for (mut sink, is_music) in &mut sinks {
-        sink.set_volume(if is_music {
-            settings.music_volume()
-        } else {
-            settings.sfx_volume()
-        });
     }
 }
 
@@ -232,6 +188,7 @@ mod tests {
             master: 0.5,
             music: 0.25,
             sfx: 1.0,
+            ui: 0.4,
             fullscreen: true,
             lang: Lang::En,
             best_wave: 17,

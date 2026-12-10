@@ -1,6 +1,8 @@
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 
+use crate::audio::{PlaySfx, Sfx};
+
 use super::{BUTTON_BG, GOLD, PANEL_BG, UiButton, set_text, shop::HoveredShop, spawn_button, text};
 use crate::{
     HiddenInMenu,
@@ -190,14 +192,16 @@ fn setup_sidebar(mut commands: Commands) {
             move |click: On<PointerClick>,
                   selected: Res<SelectedTower>,
                   mut bank: ResMut<Bank>,
-                  mut towers: Query<(&mut Tower, &mut TowerStats)>| {
+                  mut towers: Query<(&mut Tower, &mut TowerStats)>,
+                  mut sfx: MessageWriter<PlaySfx>| {
                 if click.button != PointerButton::Primary {
                     return;
                 }
                 if let Some((mut tower, mut stats)) =
                     selected.0.and_then(|e| towers.get_mut(e).ok())
                 {
-                    buy_upgrade(&mut tower, &mut stats, &mut bank, path);
+                    let ok = buy_upgrade(&mut tower, &mut stats, &mut bank, path);
+                    sfx.write(PlaySfx(if ok { Sfx::Upgrade } else { Sfx::Denied }));
                 }
             },
         );
@@ -214,7 +218,8 @@ fn setup_sidebar(mut commands: Commands) {
          mut commands: Commands,
          mut selected: ResMut<SelectedTower>,
          mut bank: ResMut<Bank>,
-         towers: Query<&Tower>| {
+         towers: Query<&Tower>,
+         mut sfx: MessageWriter<PlaySfx>| {
             if click.button != PointerButton::Primary {
                 return;
             }
@@ -223,6 +228,7 @@ fn setup_sidebar(mut commands: Commands) {
             {
                 sell_tower(&mut commands, e, tower, &mut bank);
                 selected.0 = None;
+                sfx.write(PlaySfx(Sfx::Sell));
             }
         },
     )

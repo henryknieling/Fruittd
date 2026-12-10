@@ -1,6 +1,8 @@
 use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy::prelude::*;
 
+use crate::audio::{PlaySfx, Sfx};
+
 use super::{GOLD, PANEL_BG, UiButton, text};
 use crate::{
     HiddenInMenu,
@@ -70,10 +72,12 @@ fn setup_shop(mut commands: Commands, sprites: Res<AnimalSprites>) {
             .observe(
                 move |click: On<PointerClick>,
                       mut placing: ResMut<Placing>,
-                      mut selected: ResMut<SelectedTower>| {
+                      mut selected: ResMut<SelectedTower>,
+                      mut sfx: MessageWriter<PlaySfx>| {
                     if click.button == PointerButton::Primary {
                         placing.0 = Some(kind);
                         selected.0 = None;
+                        sfx.write(PlaySfx(Sfx::Select));
                     }
                 },
             )
