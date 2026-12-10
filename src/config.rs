@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 
-/// Früchte von klein (schwach) nach groß (stark).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Fruits from small (weak) to large (strong).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FruitKind {
     Grape,
     Strawberry,
@@ -12,71 +12,76 @@ pub enum FruitKind {
 }
 
 pub struct FruitStats {
-    #[allow(dead_code)] // für spätere UI-Anzeige
-    pub name: &'static str,
     pub hp: f32,
     pub speed: f32,
     pub reward: u32,
+    /// Lives lost when this fruit reaches the end of the path.
+    pub damage: u32,
     pub radius: f32,
     pub color: Color,
-    /// Beim Tod zerfällt die Frucht in diese kleineren Früchte.
+    /// On death the fruit splits into these smaller fruits.
     pub splits_into: Option<(FruitKind, u32)>,
 }
 
 impl FruitKind {
+    /// Large fruits (apple and up) take bonus damage from some upgrades.
+    pub fn is_big(self) -> bool {
+        self >= FruitKind::Apple
+    }
+
     pub fn stats(self) -> FruitStats {
         use FruitKind::*;
         match self {
             Grape => FruitStats {
-                name: "Weintraube",
                 hp: 3.0,
                 speed: 110.0,
                 reward: 2,
+                damage: 1,
                 radius: 9.0,
                 color: Color::srgb(0.5, 0.2, 0.6),
                 splits_into: None,
             },
             Strawberry => FruitStats {
-                name: "Erdbeere",
                 hp: 6.0,
                 speed: 95.0,
                 reward: 3,
+                damage: 2,
                 radius: 12.0,
                 color: Color::srgb(0.9, 0.15, 0.2),
                 splits_into: Some((Grape, 1)),
             },
             Banana => FruitStats {
-                name: "Banane",
                 hp: 10.0,
                 speed: 125.0,
                 reward: 4,
+                damage: 3,
                 radius: 14.0,
                 color: Color::srgb(1.0, 0.9, 0.2),
                 splits_into: Some((Strawberry, 1)),
             },
             Apple => FruitStats {
-                name: "Apfel",
                 hp: 18.0,
                 speed: 80.0,
                 reward: 5,
+                damage: 4,
                 radius: 16.0,
                 color: Color::srgb(0.6, 0.85, 0.2),
                 splits_into: Some((Banana, 2)),
             },
             Pineapple => FruitStats {
-                name: "Ananas",
                 hp: 35.0,
                 speed: 65.0,
                 reward: 8,
+                damage: 6,
                 radius: 19.0,
                 color: Color::srgb(0.85, 0.6, 0.1),
                 splits_into: Some((Apple, 2)),
             },
             Watermelon => FruitStats {
-                name: "Wassermelone",
                 hp: 120.0,
                 speed: 40.0,
                 reward: 25,
+                damage: 10,
                 radius: 26.0,
                 color: Color::srgb(0.1, 0.5, 0.15),
                 splits_into: Some((Pineapple, 3)),
@@ -85,110 +90,135 @@ impl FruitKind {
     }
 }
 
-/// Tiere als Türme.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Combat stats of a tower. Base stats + upgrades give the effective stats.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct TowerStats {
+    pub damage: f32,
+    pub range: f32,
+    /// Seconds between shots.
+    pub cooldown: f32,
+    pub projectile_speed: f32,
+    /// Splash damage radius (0 = single target).
+    pub splash: f32,
+    /// Slow: (speed factor, duration in s).
+    pub slow: Option<(f32, f32)>,
+    /// How many fruits a projectile hits.
+    pub pierce: u32,
+    /// Projectiles per attack (at different targets).
+    pub multishot: u32,
+    /// Poison: (damage per second, duration in s).
+    pub poison: Option<(f32, f32)>,
+    /// Money paid at the end of each wave.
+    pub income: u32,
+    /// Extra damage share against large fruits (0.5 = +50 %).
+    pub big_bonus: f32,
+}
+
+impl TowerStats {
+    const fn base(damage: f32, range: f32, cooldown: f32, projectile_speed: f32) -> Self {
+        Self {
+            damage,
+            range,
+            cooldown,
+            projectile_speed,
+            splash: 0.0,
+            slow: None,
+            pierce: 1,
+            multishot: 1,
+            poison: None,
+            income: 0,
+            big_bonus: 0.0,
+        }
+    }
+}
+
+/// Animals acting as towers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AnimalKind {
     Monkey,
-    Lion,
+    Hippo,
     Giraffe,
     Elephant,
-    Turtle,
+    Snake,
     Parrot,
 }
 
-pub struct AnimalStats {
+pub struct AnimalInfo {
     pub name: &'static str,
+    pub desc: &'static str,
     pub cost: u32,
-    pub damage: f32,
-    pub range: f32,
-    /// Sekunden zwischen Schüssen.
-    pub cooldown: f32,
-    pub projectile_speed: f32,
-    /// Flächenschaden-Radius (0 = Einzelziel).
-    pub splash: f32,
-    /// Verlangsamung (Faktor, Dauer in s).
-    pub slow: Option<(f32, f32)>,
-    pub color: Color,
+    pub sprite: &'static str,
+    pub path_names: [&'static str; 3],
+    pub base: TowerStats,
 }
 
 impl AnimalKind {
     pub const ALL: [AnimalKind; 6] = [
         AnimalKind::Monkey,
-        AnimalKind::Lion,
+        AnimalKind::Hippo,
         AnimalKind::Giraffe,
         AnimalKind::Elephant,
-        AnimalKind::Turtle,
+        AnimalKind::Snake,
         AnimalKind::Parrot,
     ];
 
-    pub fn stats(self) -> AnimalStats {
+    pub fn info(self) -> AnimalInfo {
         use AnimalKind::*;
         match self {
-            Monkey => AnimalStats {
+            Monkey => AnimalInfo {
                 name: "Affe",
+                desc: "Günstiger Allrounder, wirft Nüsse.",
                 cost: 40,
-                damage: 1.0,
-                range: 130.0,
-                cooldown: 0.6,
-                projectile_speed: 450.0,
-                splash: 0.0,
-                slow: None,
-                color: Color::srgb(0.55, 0.35, 0.2),
+                sprite: "animals/monkey.png",
+                path_names: ["Wurfarm", "Tempo", "Handel"],
+                base: TowerStats::base(1.0, 130.0, 0.6, 450.0),
             },
-            Lion => AnimalStats {
-                name: "Löwe",
+            Hippo => AnimalInfo {
+                name: "Nilpferd",
+                desc: "Sehr stark, aber kurze Reichweite.",
                 cost: 100,
-                damage: 6.0,
-                range: 100.0,
-                cooldown: 1.0,
-                projectile_speed: 500.0,
-                splash: 0.0,
-                slow: None,
-                color: Color::srgb(0.9, 0.65, 0.2),
+                sprite: "animals/hippo.png",
+                path_names: ["Kraft", "Welle", "Wut"],
+                base: TowerStats::base(6.0, 100.0, 1.0, 500.0),
             },
-            Giraffe => AnimalStats {
+            Giraffe => AnimalInfo {
                 name: "Giraffe",
+                desc: "Riesige Reichweite, wenig Schaden.",
                 cost: 80,
-                damage: 2.0,
-                range: 300.0,
-                cooldown: 1.2,
-                projectile_speed: 700.0,
-                splash: 0.0,
-                slow: None,
-                color: Color::srgb(0.95, 0.8, 0.35),
+                sprite: "animals/giraffe.png",
+                path_names: ["Scharfschütze", "Schnelligkeit", "Spucke"],
+                base: TowerStats::base(2.0, 300.0, 1.2, 700.0),
             },
-            Elephant => AnimalStats {
+            Elephant => AnimalInfo {
                 name: "Elefant",
+                desc: "Stampft und trifft alle Früchte in einem Bereich.",
                 cost: 120,
-                damage: 3.0,
-                range: 120.0,
-                cooldown: 1.8,
-                projectile_speed: 300.0,
-                splash: 60.0,
-                slow: None,
-                color: Color::srgb(0.6, 0.6, 0.65),
+                sprite: "animals/elephant.png",
+                path_names: ["Stampfen", "Rüssel", "Herde"],
+                base: TowerStats {
+                    splash: 60.0,
+                    ..TowerStats::base(3.0, 120.0, 1.8, 300.0)
+                },
             },
-            Turtle => AnimalStats {
-                name: "Schildkröte",
+            Snake => AnimalInfo {
+                name: "Schlange",
+                desc: "Vergiftet und verlangsamt Früchte.",
                 cost: 60,
-                damage: 0.5,
-                range: 120.0,
-                cooldown: 0.9,
-                projectile_speed: 350.0,
-                splash: 0.0,
-                slow: Some((0.5, 2.0)),
-                color: Color::srgb(0.2, 0.55, 0.35),
+                sprite: "animals/snake.png",
+                path_names: ["Gift", "Würgen", "Lauern"],
+                base: TowerStats {
+                    slow: Some((0.6, 1.5)),
+                    poison: Some((1.0, 2.0)),
+                    ..TowerStats::base(0.5, 120.0, 0.9, 350.0)
+                },
             },
-            Parrot => AnimalStats {
+            Parrot => AnimalInfo {
                 name: "Papagei",
+                desc: "Schießt sehr schnell kleine Federn.",
                 cost: 70,
-                damage: 0.7,
-                range: 140.0,
-                cooldown: 0.2,
-                projectile_speed: 600.0,
-                splash: 0.0,
-                slow: None,
-                color: Color::srgb(0.1, 0.7, 0.9),
+                sprite: "animals/parrot.png",
+                path_names: ["Feuerkraft", "Flug", "Plappern"],
+                base: TowerStats::base(0.7, 140.0, 0.2, 600.0),
             },
         }
     }

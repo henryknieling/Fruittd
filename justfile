@@ -1,16 +1,16 @@
-# Startet das Spiel im Browser (führt vorher format, check und test aus)
+# Starts the game in the browser (runs format, check and test first)
 run: format check test
     trunk serve --open
 
-# Code formatieren
+# Format the code
 format:
     cargo fmt
 
-# Kompilieren prüfen und Lints ausführen
+# Type-check and run lints
 check:
     cargo check
     cargo clippy -- -D warnings
 
-# Tests ausführen
+# Run the tests
 test:
     cargo test
