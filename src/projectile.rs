@@ -1,5 +1,7 @@
 use bevy::prelude::*;
 
+use crate::audio::{PlaySfx, Sfx};
+
 use crate::{
     GameState,
     config::TowerStats,
@@ -127,6 +129,7 @@ fn kill_fruits(
     mut bank: ResMut<Bank>,
     art: Res<FruitArt>,
     fruits: Query<(Entity, &Fruit, &Transform)>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     for (e, fruit, tf) in &fruits {
         if fruit.hp > 0.0 {
@@ -135,6 +138,7 @@ fn kill_fruits(
         let s = fruit.kind.stats();
         bank.money += s.reward;
         commands.entity(e).despawn();
+        sfx.write(PlaySfx(Sfx::Squish(fruit.kind)));
         if let Some((kind, count)) = s.splits_into {
             for i in 0..count {
                 // Slightly staggered so the pieces don't overlap exactly.

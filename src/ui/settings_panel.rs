@@ -15,6 +15,7 @@ enum Channel {
     Master,
     Music,
     Sfx,
+    Ui,
 }
 
 impl Channel {
@@ -23,6 +24,7 @@ impl Channel {
             Channel::Master => &mut s.master,
             Channel::Music => &mut s.music,
             Channel::Sfx => &mut s.sfx,
+            Channel::Ui => &mut s.ui,
         }
     }
 }
@@ -82,6 +84,7 @@ pub fn open_settings(commands: &mut Commands, settings: &Settings, root: impl Bu
         (Channel::Master, Key::Master),
         (Channel::Music, Key::Music),
         (Channel::Sfx, Key::Sfx),
+        (Channel::Ui, Key::UiSounds),
     ] {
         slider_row(commands, panel, channel, key, lang);
     }

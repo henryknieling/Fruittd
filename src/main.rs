@@ -2,6 +2,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod animal_bodies;
+mod audio;
 mod config;
 mod economy;
 mod enemy;
@@ -66,6 +67,7 @@ fn main() {
         )
         .add_plugins((
             settings::SettingsPlugin,
+            audio::AudioPlugin,
             i18n::I18nPlugin,
             view::ViewPlugin,
             fruit_art::FruitArtPlugin,

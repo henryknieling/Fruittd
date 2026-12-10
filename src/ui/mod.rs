@@ -4,7 +4,7 @@ pub mod fade;
 mod hud;
 pub mod menu;
 mod pause;
-mod settings_panel;
+pub mod settings_panel;
 mod shop;
 mod sidebar;
 

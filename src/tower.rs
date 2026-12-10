@@ -1,6 +1,8 @@
 use bevy::picking::hover::HoverMap;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+
+use crate::audio::{PlaySfx, Sfx};
 use bevy::window::PrimaryWindow;
 
 use crate::{
@@ -133,6 +135,7 @@ pub fn select_with_keys(
     keys: Res<ButtonInput<KeyCode>>,
     mut placing: ResMut<Placing>,
     mut selected: ResMut<SelectedTower>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     let digits = [
         KeyCode::Digit1,
@@ -146,6 +149,7 @@ pub fn select_with_keys(
         if keys.just_pressed(*key) {
             placing.0 = Some(kind);
             selected.0 = None;
+            sfx.write(PlaySfx(Sfx::Select));
         }
     }
     if keys.just_pressed(KeyCode::Escape) {
@@ -168,6 +172,7 @@ fn world_click(
     mut bank: ResMut<Bank>,
     towers: Query<&Transform, With<Tower>>,
     tower_entities: Query<(Entity, &Transform), With<Tower>>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     if mouse.just_pressed(MouseButton::Right) {
         placing.0 = None;
@@ -188,6 +193,9 @@ fn world_click(
             let tower = spawn_tower(&mut commands, &sprites, kind, pos);
             placing.0 = None;
             selected.0 = Some(tower);
+            sfx.write(PlaySfx(Sfx::Place));
+        } else {
+            sfx.write(PlaySfx(Sfx::Denied));
         }
         return;
     }
@@ -196,6 +204,9 @@ fn world_click(
         .iter()
         .find(|(_, t)| t.translation.truncate().distance(pos) < TOWER_SIZE / 2.0)
         .map(|(e, _)| e);
+    if selected.0.is_some() {
+        sfx.write(PlaySfx(Sfx::Select));
+    }
 }
 
 fn spawn_tower(
@@ -334,6 +345,7 @@ fn shoot(
     mut materials: ResMut<Assets<ColorMaterial>>,
     mut towers: Query<(&mut Tower, &TowerStats, &Transform)>,
     fruits: Query<(Entity, &Fruit, &Transform)>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     for (mut tower, stats, tf) in &mut towers {
         tower.cooldown.tick(time.delta());
@@ -352,6 +364,7 @@ fn shoot(
         }
         targets.sort_by(|a, b| b.1.total_cmp(&a.1));
         tower.cooldown = Timer::from_seconds(stats.cooldown, TimerMode::Once);
+        sfx.write(PlaySfx(Sfx::Shoot(tower.kind)));
 
         let color = projectile_color(tower.kind);
         for i in 0..stats.multishot as usize {
