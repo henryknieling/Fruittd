@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 
-use crate::{GameEntity, GameState, config::FruitKind, economy::LifeLost, map::Path};
+use crate::{
+    GameEntity, GameState, config::FruitKind, economy::LifeLost, fruit_art::FruitArt, map::Path,
+};
 
 #[derive(Component)]
 pub struct Fruit {
@@ -44,28 +46,29 @@ impl Plugin for EnemyPlugin {
 
 pub fn spawn_fruit(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<ColorMaterial>,
+    art: &FruitArt,
     kind: FruitKind,
     pos: Vec2,
     next: usize,
     progress: f32,
 ) {
     let s = kind.stats();
-    commands.spawn((
-        GameEntity,
-        Fruit {
-            kind,
-            hp: s.hp,
-            next,
-            progress,
-            slow: None,
-            poison: None,
-        },
-        Mesh2d(meshes.add(Circle::new(s.radius))),
-        MeshMaterial2d(materials.add(s.color)),
-        Transform::from_translation(pos.extend(1.0)),
-    ));
+    let fruit = commands
+        .spawn((
+            GameEntity,
+            Fruit {
+                kind,
+                hp: s.hp,
+                next,
+                progress,
+                slow: None,
+                poison: None,
+            },
+            Transform::from_translation(pos.extend(1.0)),
+            Visibility::default(),
+        ))
+        .id();
+    art.attach(commands, fruit, kind);
 }
 
 fn move_fruits(

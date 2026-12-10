@@ -11,6 +11,7 @@ use crate::{
     map::{PATH_WIDTH, Path, in_play_area},
     projectile::Projectile,
     upgrades::{compute_stats, next_upgrade, sell_value},
+    view::MainCamera,
 };
 
 pub const TOWER_SIZE: f32 = 46.0;
@@ -54,7 +55,7 @@ impl Plugin for TowerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Placing>()
             .init_resource::<SelectedTower>()
-            .add_systems(PreStartup, load_sprites)
+            .init_resource::<AnimalSprites>()
             .add_systems(Startup, spawn_indicators)
             .add_systems(
                 OnEnter(GameState::Playing),
@@ -71,12 +72,15 @@ impl Plugin for TowerPlugin {
     }
 }
 
-fn load_sprites(mut commands: Commands, assets: Res<AssetServer>) {
-    let map = AnimalKind::ALL
-        .iter()
-        .map(|k| (*k, assets.load(k.info().sprite)))
-        .collect();
-    commands.insert_resource(AnimalSprites(map));
+impl FromWorld for AnimalSprites {
+    fn from_world(world: &mut World) -> Self {
+        let assets = world.resource::<AssetServer>();
+        let map = AnimalKind::ALL
+            .iter()
+            .map(|k| (*k, assets.load(k.info().sprite)))
+            .collect();
+        AnimalSprites(map)
+    }
 }
 
 fn spawn_indicators(
@@ -125,7 +129,7 @@ fn can_place(pos: Vec2, path: &Path, towers: &Query<&Transform, With<Tower>>) ->
             .all(|t| t.translation.truncate().distance(pos) >= TOWER_SIZE)
 }
 
-fn select_with_keys(
+pub fn select_with_keys(
     keys: Res<ButtonInput<KeyCode>>,
     mut placing: ResMut<Placing>,
     mut selected: ResMut<SelectedTower>,
@@ -154,7 +158,7 @@ fn world_click(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     hover: Res<HoverMap>,
     ui_nodes: Query<(), With<Node>>,
     sprites: Res<AnimalSprites>,
@@ -249,7 +253,7 @@ pub fn sell_tower(commands: &mut Commands, entity: Entity, tower: &Tower, bank: 
 fn update_indicators(
     state: Res<State<GameState>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     placing: Res<Placing>,
     selected: Res<SelectedTower>,
     sprites: Res<AnimalSprites>,
@@ -363,7 +367,7 @@ fn shoot(
     }
 }
 
-fn projectile_color(kind: AnimalKind) -> Color {
+pub fn projectile_color(kind: AnimalKind) -> Color {
     match kind {
         AnimalKind::Monkey => Color::srgb(0.45, 0.3, 0.15),
         AnimalKind::Hippo => Color::srgb(0.6, 0.4, 0.6),

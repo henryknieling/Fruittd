@@ -64,6 +64,7 @@ fn draw_path(mut commands: Commands, path: Res<Path>) {
         let mid = (a + b) / 2.0;
         let size = (b - a).abs() + Vec2::splat(PATH_WIDTH);
         commands.spawn((
+            crate::HiddenInMenu,
             Sprite::from_color(color, size),
             Transform::from_translation(mid.extend(0.0)),
         ));
