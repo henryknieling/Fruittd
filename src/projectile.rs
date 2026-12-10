@@ -5,6 +5,7 @@ use crate::{
     config::TowerStats,
     economy::Bank,
     enemy::{Fruit, spawn_fruit},
+    fruit_art::FruitArt,
 };
 
 /// How far a piercing projectile searches for its next target.
@@ -124,8 +125,7 @@ fn move_projectiles(
 fn kill_fruits(
     mut commands: Commands,
     mut bank: ResMut<Bank>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
+    art: Res<FruitArt>,
     fruits: Query<(Entity, &Fruit, &Transform)>,
 ) {
     for (e, fruit, tf) in &fruits {
@@ -141,8 +141,7 @@ fn kill_fruits(
                 let back = i as f32 * 14.0;
                 spawn_fruit(
                     &mut commands,
-                    &mut meshes,
-                    &mut materials,
+                    &art,
                     kind,
                     tf.translation.truncate(),
                     fruit.next,

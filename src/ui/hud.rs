@@ -5,7 +5,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::{BUTTON_BG, GOLD, PANEL_BG, UiButton, set_text, spawn_button, text};
 use crate::{
-    GameState,
+    GameState, HiddenInMenu,
     economy::{Bank, LifeLost, START_LIVES},
     map::{HUD_HEIGHT, SIDEBAR_WIDTH},
     wave::{Waves, wave_bonus},
@@ -131,6 +131,7 @@ fn setup_hud(mut commands: Commands, hearts: Res<HeartImages>) {
                 ..default()
             },
             BackgroundColor(PANEL_BG),
+            HiddenInMenu,
         ))
         .id();
 

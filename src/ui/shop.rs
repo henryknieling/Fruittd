@@ -3,6 +3,7 @@ use bevy::prelude::*;
 
 use super::{GOLD, PANEL_BG, UiButton, text};
 use crate::{
+    HiddenInMenu,
     config::AnimalKind,
     economy::Bank,
     map::{SHOP_HEIGHT, SIDEBAR_WIDTH},
@@ -43,6 +44,7 @@ fn setup_shop(mut commands: Commands, sprites: Res<AnimalSprites>) {
                 ..default()
             },
             BackgroundColor(PANEL_BG),
+            HiddenInMenu,
         ))
         .id();
 

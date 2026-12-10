@@ -5,6 +5,7 @@ use crate::{
     config::{FruitKind, TowerStats},
     economy::Bank,
     enemy::{Fruit, spawn_fruit},
+    fruit_art::FruitArt,
     map::Path,
     tower::Tower,
 };
@@ -97,8 +98,7 @@ fn run_waves(
     path: Res<Path>,
     mut waves: ResMut<Waves>,
     mut bank: ResMut<Bank>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
+    art: Res<FruitArt>,
     fruits: Query<(), With<Fruit>>,
     towers: Query<&TowerStats, With<Tower>>,
 ) {
@@ -117,15 +117,7 @@ fn run_waves(
     if waves.spawn_timer.tick(time.delta()).just_finished()
         && let Some(kind) = waves.queue.pop()
     {
-        spawn_fruit(
-            &mut commands,
-            &mut meshes,
-            &mut materials,
-            kind,
-            path.0[0],
-            1,
-            0.0,
-        );
+        spawn_fruit(&mut commands, &art, kind, path.0[0], 1, 0.0);
     }
 }
 

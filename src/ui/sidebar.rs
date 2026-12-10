@@ -3,6 +3,7 @@ use bevy::prelude::*;
 
 use super::{BUTTON_BG, GOLD, PANEL_BG, UiButton, set_text, shop::HoveredShop, spawn_button, text};
 use crate::{
+    HiddenInMenu,
     config::{AnimalKind, TowerStats},
     economy::Bank,
     map::SIDEBAR_WIDTH,
@@ -71,6 +72,7 @@ fn setup_sidebar(mut commands: Commands) {
                 ..default()
             },
             BackgroundColor(PANEL_BG),
+            HiddenInMenu,
         ))
         .id();
 
