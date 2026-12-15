@@ -1,9 +1,13 @@
-use bevy::{camera::visibility::RenderLayers, prelude::*};
+use bevy::{
+    camera::visibility::{RenderLayers, VisibilitySystems},
+    prelude::*,
+};
 
 use crate::{
     GameEntity, GameState,
     config::FruitKind,
     economy::{FloatingText, LifeLost},
+    fruit_art::FruitArt,
     map::{Path, PathPoint},
 };
 
@@ -60,7 +64,10 @@ impl Fruit {
     }
 
     pub fn can_be_held(&self) -> bool {
-        self.can_be_targeted() && self.pull.is_none() && self.meal.is_none() && self.constricted_by.is_none()
+        self.can_be_targeted()
+            && self.pull.is_none()
+            && self.meal.is_none()
+            && self.constricted_by.is_none()
     }
 
     pub fn begin_meal(&mut self, owner: Entity, tf: &Transform) {
@@ -84,7 +91,10 @@ impl Fruit {
             return None;
         }
         self.nest.as_ref().map(|nest| nest.owner).or_else(|| {
-            self.meal.as_ref().filter(|meal| meal.eaten).map(|meal| meal.owner)
+            self.meal
+                .as_ref()
+                .filter(|meal| meal.eaten)
+                .map(|meal| meal.owner)
         })
     }
 
@@ -138,39 +148,63 @@ impl Plugin for EnemyPlugin {
                     .after(crate::projectile::kill_fruits),
             )
                 .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(
+            PostUpdate,
+            hide_2d_art_while_carried.before(VisibilitySystems::VisibilityPropagate),
         );
     }
 }
 
 pub fn spawn_fruit(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<ColorMaterial>,
+    art: &FruitArt,
     kind: FruitKind,
     pos: Vec2,
     next: usize,
     progress: f32,
 ) {
     let s = kind.stats();
-    commands.spawn((
-        GameEntity,
-        Fruit {
-            kind,
-            hp: s.hp,
-            next,
-            progress,
-            slow: None,
-            poison: None,
-            pull: None,
-            meal: None,
-            constricted_by: None,
-            nest: None,
-            giraffe_pulls: Vec::new(),
-        },
-        Mesh2d(meshes.add(Circle::new(s.radius))),
-        MeshMaterial2d(materials.add(s.color)),
-        Transform::from_translation(pos.extend(1.0)),
-    ));
+    let fruit = commands
+        .spawn((
+            GameEntity,
+            Fruit {
+                kind,
+                hp: s.hp,
+                next,
+                progress,
+                slow: None,
+                poison: None,
+                pull: None,
+                meal: None,
+                constricted_by: None,
+                nest: None,
+                giraffe_pulls: Vec::new(),
+            },
+            Mesh2d(art.carry_mesh(kind)),
+            Transform::from_translation(pos.extend(1.0)),
+            Visibility::Inherited,
+        ))
+        .id();
+    art.attach(commands, fruit, kind);
+}
+
+fn hide_2d_art_while_carried(
+    fruits: Query<(&Children, Has<Mesh3d>), With<Fruit>>,
+    mut parts: Query<&mut Visibility, With<Mesh2d>>,
+) {
+    for (children, carried) in &fruits {
+        let wanted = if carried {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        for child in children.iter() {
+            if let Ok(mut visibility) = parts.get_mut(child) {
+                visibility.set_if_neq(wanted);
+            }
+        }
+    }
 }
 
 pub(crate) fn move_fruits(
@@ -179,11 +213,14 @@ pub(crate) fn move_fruits(
     path: Res<Path>,
     mut lost: MessageWriter<LifeLost>,
     mut q: Query<(Entity, &mut Fruit, &mut Transform, Option<&Mesh3d>)>,
-    meal_owners: Query<(), Or<(
-        With<crate::elephant::Elephant>,
-        With<crate::monkey::Monkey>,
-        With<crate::giraffe::Giraffe>,
-    )>>,
+    meal_owners: Query<
+        (),
+        Or<(
+            With<crate::elephant::Elephant>,
+            With<crate::monkey::Monkey>,
+            With<crate::giraffe::Giraffe>,
+        )>,
+    >,
     snakes: Query<(), With<crate::snake::Snake>>,
     parrots: Query<(), With<crate::parrot::Parrot>>,
 ) {
@@ -204,11 +241,17 @@ pub(crate) fn move_fruits(
             }
             fruit.constricted_by = None;
         }
-        if let Some((owner_alive, anchor, scale)) = fruit.nest.as_ref().map(|nest| {
-            (parrots.contains(nest.owner), nest.anchor, nest.scale)
-        }).or_else(|| fruit.meal.as_ref().map(|meal| {
-            (meal_owners.contains(meal.owner), meal.anchor, meal.scale)
-        })) {
+        if let Some((owner_alive, anchor, scale)) = fruit
+            .nest
+            .as_ref()
+            .map(|nest| (parrots.contains(nest.owner), nest.anchor, nest.scale))
+            .or_else(|| {
+                fruit
+                    .meal
+                    .as_ref()
+                    .map(|meal| (meal_owners.contains(meal.owner), meal.anchor, meal.scale))
+            })
+        {
             if owner_alive {
                 continue;
             }

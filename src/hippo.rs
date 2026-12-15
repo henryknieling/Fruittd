@@ -4,7 +4,8 @@ use bevy::prelude::*;
 
 use crate::{
     GameState,
-    config::{FruitKind, TowerStats},
+    audio::{PlaySfx, Sfx},
+    config::{AnimalKind, FruitKind, TowerStats},
     economy::Digestion,
     enemy::{Fruit, move_fruits},
     projectile::kill_fruits,
@@ -102,6 +103,7 @@ impl Plugin for HippoPlugin {
 }
 
 fn fight(
+    mut sfx: MessageWriter<PlaySfx>,
     time: Res<Time>,
     mut hippos: Query<(
         Entity,
@@ -153,6 +155,7 @@ fn fight(
                 break;
             }
             if bite.big {
+                sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Hippo)));
                 let center = origin + combo.big_bite_center(stats.range);
                 let damage = stats.damage * BIG_BITE_MULTIPLIER;
                 let in_mouth = fruits
@@ -185,6 +188,7 @@ fn fight(
                 && let Ok((_, tf, mut fruit)) = fruits.get_mut(target)
             {
                 if can_swallow(&fruit, stats.damage) {
+                    sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Hippo)));
                     fruit.swallow(owner, tf);
                 } else {
                     fruit.hp -= stats.damage;
@@ -233,7 +237,9 @@ mod tests {
     #[test]
     fn the_big_bite_swallows_only_the_fruit_at_the_mouth() {
         let mut app = App::new();
-        app.init_resource::<Time>().add_systems(Update, fight);
+        app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
+            .add_systems(Update, fight);
         let center = Vec2::new(56.0, 0.0);
         let hippo = app
             .world_mut()
@@ -292,7 +298,9 @@ mod tests {
     #[test]
     fn the_first_two_bites_hit_one_fruit_and_the_finisher_hits_the_marked_circle_once() {
         let mut app = App::new();
-        app.init_resource::<Time>().add_systems(Update, fight);
+        app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
+            .add_systems(Update, fight);
         app.world_mut().spawn((
             Hippo::default(),
             AnimalKind::Hippo.info().base,

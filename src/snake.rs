@@ -4,7 +4,8 @@ use bevy::prelude::*;
 
 use crate::{
     GameState,
-    config::TowerStats,
+    audio::{PlaySfx, Sfx},
+    config::{AnimalKind, TowerStats},
     enemy::{Fruit, move_fruits, tick_poison},
     projectile::kill_fruits,
 };
@@ -110,6 +111,7 @@ fn target_in_range(
 }
 
 fn fight(
+    mut sfx: MessageWriter<PlaySfx>,
     time: Res<Time>,
     mut snakes: Query<(Entity, &Transform, &TowerStats, &mut Snake)>,
     mut fruits: Fruits,
@@ -185,6 +187,7 @@ fn fight(
                         if next >= BITE_HIT
                             && let Ok((_, mut fruit, _)) = fruits.get_mut(target)
                         {
+                            sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Snake)));
                             fruit.hp -= stats.damage;
                             if let Some((dps, secs)) = stats.poison {
                                 fruit.apply_poison(dps, secs);
@@ -313,6 +316,8 @@ mod tests {
             .init_resource::<Bank>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<ColorMaterial>>()
+            .init_resource::<crate::fruit_art::FruitArt>()
+            .add_message::<crate::audio::PlaySfx>()
             .add_message::<crate::economy::MealFinished>()
             .add_message::<LifeLost>()
             .insert_resource(Path(vec![Vec2::new(200.0, 0.0), Vec2::new(-220.0, 0.0)]))

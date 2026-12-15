@@ -3,6 +3,8 @@ use bevy::prelude::*;
 
 use super::{GOLD, PANEL_BG, set_text, shop::HoveredShop, spawn_button, text};
 use crate::{
+    HiddenInMenu,
+    audio::{PlaySfx, Sfx},
     config::{AnimalKind, TowerStats},
     economy::{Bank, Digestion},
     elephant::{TRUNK_RANGE, TUSK_DAMAGE, TUSK_RANGE},
@@ -61,6 +63,7 @@ fn setup_sidebar(mut commands: Commands) {
                 ..default()
             },
             BackgroundColor(PANEL_BG),
+            HiddenInMenu,
         ))
         .id();
 
@@ -143,7 +146,8 @@ fn setup_sidebar(mut commands: Commands) {
          mut commands: Commands,
          mut selected: ResMut<SelectedTower>,
          mut bank: ResMut<Bank>,
-         towers: Query<&Tower>| {
+         towers: Query<&Tower>,
+         mut sfx: MessageWriter<PlaySfx>| {
             if click.button != PointerButton::Primary {
                 return;
             }
@@ -152,6 +156,7 @@ fn setup_sidebar(mut commands: Commands) {
             {
                 sell_tower(&mut commands, e, tower, &mut bank);
                 selected.0 = None;
+                sfx.write(PlaySfx(Sfx::Sell));
             }
         },
     )
@@ -314,7 +319,10 @@ fn update_sidebar(
             (SidebarText::Stats, Some((_, s, digestion))) => {
                 let mut stats = stats_text(kind, s);
                 if let Some((digestion, capacity)) = digestion.zip(kind.digestion_capacity()) {
-                    stats.push_str(&format!("\nFutter für den nächsten Haufen · {}/{}", digestion.food, capacity));
+                    stats.push_str(&format!(
+                        "\nFutter für den nächsten Haufen · {}/{}",
+                        digestion.food, capacity
+                    ));
                 }
                 stats
             }

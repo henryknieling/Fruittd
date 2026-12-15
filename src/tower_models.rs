@@ -1,21 +1,33 @@
 use bevy::{
-    camera::visibility::RenderLayers,
+    camera::{ScalingMode, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     prelude::*,
 };
 
-pub const MODEL_LAYER: usize = 1;
+use crate::map::{HEIGHT, WIDTH};
+
+pub const MODEL_LAYER: usize = 2;
+
+#[derive(Component)]
+pub struct WorldModelCamera;
 
 pub fn setup_camera(mut commands: Commands) {
     // Both world cameras use the same orthographic XY coordinates.
     commands.spawn((
         Camera3d::default(),
+        WorldModelCamera,
         Camera {
             order: 1,
             clear_color: ClearColorConfig::None,
             ..default()
         },
-        Projection::Orthographic(OrthographicProjection::default_3d()),
+        Projection::Orthographic(OrthographicProjection {
+            scaling_mode: ScalingMode::Fixed {
+                width: WIDTH,
+                height: HEIGHT,
+            },
+            ..OrthographicProjection::default_3d()
+        }),
         Transform::from_xyz(0.0, 0.0, 250.0),
         RenderLayers::layer(MODEL_LAYER),
         Tonemapping::None,

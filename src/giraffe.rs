@@ -4,7 +4,8 @@ use bevy::{camera::visibility::RenderLayers, prelude::*};
 
 use crate::{
     GameState,
-    config::{FruitKind, TowerStats},
+    audio::{PlaySfx, Sfx},
+    config::{AnimalKind, FruitKind, TowerStats},
     economy::Digestion,
     enemy::{Fruit, FruitPull, move_fruits},
     map::{Path, PathPoint},
@@ -89,6 +90,7 @@ impl Plugin for GiraffePlugin {
 
 fn fight(
     mut commands: Commands,
+    mut sfx: MessageWriter<PlaySfx>,
     time: Res<Time>,
     path: Res<Path>,
     assets: Res<GiraffeAssets>,
@@ -205,6 +207,7 @@ fn fight(
                     if tip != pos {
                         Action::Extend { target, tip }
                     } else {
+                        sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Giraffe)));
                         fruit.hp -= TONGUE_DAMAGE;
                         if let Some((factor, secs)) = stats.slow {
                             fruit.apply_slow(factor, secs);
@@ -249,6 +252,7 @@ fn fight(
                         direction = (pos - origin).try_normalize().unwrap_or(direction);
                     }
                     if next >= SWING_IMPACT {
+                        sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Giraffe)));
                         for (_, tf, mut fruit) in &mut fruits {
                             if fruit.can_be_targeted()
                                 && in_swing(tf.translation.truncate() - origin, direction)
@@ -399,6 +403,7 @@ mod tests {
     fn test_app() -> App {
         let mut app = App::new();
         app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Assets<Image>>()

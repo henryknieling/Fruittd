@@ -8,7 +8,8 @@ use bevy::{
 
 use crate::{
     GameState,
-    config::{FruitKind, TowerStats},
+    audio::{PlaySfx, Sfx},
+    config::{AnimalKind, FruitKind, TowerStats},
     economy::Digestion,
     enemy::{Fruit, NestFruit, move_fruits, tick_poison},
     projectile::move_projectiles,
@@ -167,6 +168,7 @@ impl Plugin for ParrotPlugin {
 
 fn fly_and_fight(
     mut commands: Commands,
+    mut sfx: MessageWriter<PlaySfx>,
     time: Res<Time>,
     assets: Res<ParrotAssets>,
     mut parrots: Query<(
@@ -385,6 +387,7 @@ fn fly_and_fight(
                         fruit.hp -= stats.damage;
                     }
                 }
+                sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Parrot)));
                 parrot.cooldown = stats.cooldown;
                 parrot.action = Action::Swipe {
                     center: target_position,
@@ -555,6 +558,8 @@ mod tests {
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Assets<ColorMaterial>>()
+            .init_resource::<crate::fruit_art::FruitArt>()
+            .add_message::<crate::audio::PlaySfx>()
             .add_message::<crate::economy::MealFinished>()
             .add_message::<LifeLost>()
             .insert_resource(Path(vec![Vec2::new(-300.0, 0.0), Vec2::new(300.0, 0.0)]))

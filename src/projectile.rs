@@ -1,10 +1,13 @@
 use bevy::prelude::*;
 
+use crate::audio::{PlaySfx, Sfx};
+
 use crate::{
     GameState,
     config::TowerStats,
     economy::{Bank, MealFinished},
     enemy::{Fruit, spawn_fruit},
+    fruit_art::FruitArt,
 };
 
 /// How far a piercing projectile searches for its next target.
@@ -80,7 +83,9 @@ pub(crate) fn move_projectiles(
         let target_pos = fruits
             .get(p.target)
             .ok()
-            .filter(|(_, fruit, _)| fruit.can_be_targeted() && (p.fallback_target.is_none() || fruit.meal.is_none()))
+            .filter(|(_, fruit, _)| {
+                fruit.can_be_targeted() && (p.fallback_target.is_none() || fruit.meal.is_none())
+            })
             .map(|(_, _, tf)| tf.translation.truncate());
         if let (Some(last), Some(actual)) = (&mut p.fallback_target, target_pos) {
             *last = actual;
@@ -137,10 +142,10 @@ pub(crate) fn move_projectiles(
 pub(crate) fn kill_fruits(
     mut commands: Commands,
     mut bank: ResMut<Bank>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
     mut meals: MessageWriter<MealFinished>,
+    art: Res<FruitArt>,
     fruits: Query<(Entity, &Fruit, &Transform)>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     for (e, fruit, tf) in &fruits {
         if fruit.hp > 0.0 {
@@ -149,10 +154,14 @@ pub(crate) fn kill_fruits(
         let s = fruit.kind.stats();
         commands.entity(e).despawn();
         if let Some(owner) = fruit.eaten_by() {
-            meals.write(MealFinished { owner, kind: fruit.kind });
+            meals.write(MealFinished {
+                owner,
+                kind: fruit.kind,
+            });
             continue;
         }
         bank.money += s.reward;
+        sfx.write(PlaySfx(Sfx::Squish(fruit.kind)));
         if let Some((kind, count)) = s.splits_into {
             let (position, next, progress) = fruit.pull.as_ref().map_or_else(
                 || {
@@ -173,15 +182,7 @@ pub(crate) fn kill_fruits(
             for i in 0..count {
                 // Slightly staggered so the pieces don't overlap exactly.
                 let back = i as f32 * 14.0;
-                spawn_fruit(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    kind,
-                    position,
-                    next,
-                    progress - back,
-                );
+                spawn_fruit(&mut commands, &art, kind, position, next, progress - back);
             }
         }
     }

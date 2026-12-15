@@ -4,7 +4,8 @@ use bevy::{camera::visibility::RenderLayers, prelude::*};
 
 use crate::{
     GameEntity, GameState,
-    config::{FruitKind, TowerStats},
+    audio::{PlaySfx, Sfx},
+    config::{AnimalKind, FruitKind, TowerStats},
     economy::Digestion,
     enemy::{Fruit, move_fruits},
     projectile::{Projectile, move_projectiles},
@@ -104,6 +105,7 @@ impl Plugin for MonkeyPlugin {
 
 fn throw_nuts(
     mut commands: Commands,
+    mut sfx: MessageWriter<PlaySfx>,
     time: Res<Time>,
     assets: Res<MonkeyAssets>,
     mut monkeys: Query<(&Transform, &TowerStats, &mut Monkey, Option<&Digestion>)>,
@@ -159,6 +161,7 @@ fn throw_nuts(
                 monkey.facing = aim.try_normalize().unwrap_or(monkey.facing);
             }
             if next >= RELEASE {
+                sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Monkey)));
                 let release = tf.translation + held_nut_position(monkey.facing, RELEASE);
                 let mut projectile = Projectile::new(motion.target, stats);
                 projectile.fallback_target = Some(motion.last_target);
@@ -329,6 +332,7 @@ mod tests {
     fn winds_up_then_releases_exactly_one_nut_from_the_hand() {
         let mut app = App::new();
         app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .add_systems(PreStartup, model::prepare_assets)
@@ -407,6 +411,7 @@ mod tests {
     fn tail_only_grabs_grapes_and_restores_their_render_layer_on_sale() {
         let mut app = App::new();
         app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .add_systems(PreStartup, model::prepare_assets)
@@ -531,6 +536,7 @@ mod tests {
     fn a_nut_keeps_flying_to_the_last_position_when_its_target_disappears() {
         let mut app = App::new();
         app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
             .add_systems(Update, move_projectiles);
         let target = app.world_mut().spawn_empty().id();
         app.world_mut().despawn(target);

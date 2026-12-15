@@ -4,7 +4,8 @@ use bevy::prelude::*;
 
 use crate::{
     GameState,
-    config::TowerStats,
+    audio::{PlaySfx, Sfx},
+    config::{AnimalKind, TowerStats},
     economy::Digestion,
     enemy::{Fruit, move_fruits},
     projectile::kill_fruits,
@@ -103,6 +104,7 @@ type Fruits<'w, 's> =
     Query<'w, 's, (Entity, &'static mut Fruit, &'static mut Transform), Without<Elephant>>;
 
 fn fight(
+    mut sfx: MessageWriter<PlaySfx>,
     time: Res<Time>,
     mut elephants: Query<(
         Entity,
@@ -121,7 +123,7 @@ fn fight(
         elephant.trunk_cooldown = (elephant.trunk_cooldown - dt).max(0.0);
         let busy = digestion.is_some_and(Digestion::busy);
         if !busy || !matches!(elephant.strike, Strike::Idle) {
-            advance_strike(&mut elephant, stats, origin, dt, &mut fruits);
+            advance_strike(&mut elephant, stats, origin, dt, &mut fruits, &mut sfx);
         }
         if !busy || !matches!(elephant.trunk, Trunk::Idle) {
             advance_trunk(&mut elephant, entity, origin, dt, &mut fruits);
@@ -135,6 +137,7 @@ fn advance_strike(
     origin: Vec2,
     dt: f32,
     fruits: &mut Fruits,
+    sfx: &mut MessageWriter<PlaySfx>,
 ) {
     elephant.strike = match elephant.strike {
         Strike::Idle => {
@@ -181,6 +184,7 @@ fn advance_strike(
         Strike::Stomp { center, elapsed } => {
             let next = elapsed + dt;
             if elapsed < STOMP_HIT && next >= STOMP_HIT {
+                sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Elephant)));
                 for (_, mut fruit, tf) in fruits.iter_mut() {
                     if fruit.can_be_targeted()
                         && fruit.meal.is_none()
@@ -225,6 +229,7 @@ fn advance_strike(
                     if next >= TUSK_HIT
                         && let Ok((_, mut fruit, _)) = fruits.get_mut(target)
                     {
+                        sfx.write(PlaySfx(Sfx::Shoot(AnimalKind::Elephant)));
                         fruit.hp -= TUSK_DAMAGE;
                     }
                 }
@@ -403,9 +408,11 @@ mod tests {
     fn stomp_damages_the_marked_group_while_the_trunk_eats_a_watermelon() {
         let mut app = App::new();
         app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
             .init_resource::<Bank>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<ColorMaterial>>()
+            .init_resource::<crate::fruit_art::FruitArt>()
             .add_message::<crate::economy::MealFinished>()
             .add_systems(Update, (fight, kill_fruits).chain());
         let elephant = app
@@ -458,6 +465,7 @@ mod tests {
     fn tusks_hit_one_close_fruit_and_a_grabbed_fruit_returns_to_its_path_on_sale() {
         let mut app = App::new();
         app.init_resource::<Time>()
+            .add_message::<PlaySfx>()
             .add_message::<LifeLost>()
             .insert_resource(Path(vec![Vec2::new(-200.0, 0.0), Vec2::new(250.0, 0.0)]))
             .add_systems(Update, (move_fruits, fight).chain());

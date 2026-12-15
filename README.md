@@ -48,6 +48,8 @@ Du startest mit **200$** und **10 Herzen** (20 Leben, ein halbes Herz = 1 Leben)
 | Linksklick auf einen Haufen | Geld einsammeln |
 | `Leertaste` | nächste Welle starten |
 | `Esc` / Rechtsklick | Auswahl abbrechen |
+| `Esc` (ohne Auswahl) / `P` | Pausemenü mit Einstellungen |
+| `Enter` im Hauptmenü | Spiel starten |
 
 Tiere dürfen nicht auf den Weg und nicht auf ein anderes Tier gesetzt werden.
 
@@ -116,9 +118,17 @@ Das Tier hebt kurz das Hinterteil und der Haufen landet hinter ihm. Die größte
 ```
 assets/
 ├── animals/       Tier-Grafiken (Kenney Animal Pack)
+├── audio/         Musik und Sounds (erzeugt mit tools/gen_audio.py)
 └── fonts/         Schrift (Fira Sans)
 src/
 ├── main.rs        App-Setup, Spielzustände (Menü, Spiel, Game Over), Neustart
+├── view.rs        Kameras, 16:9-Letterbox und UI-Skalierung
+├── settings.rs    Einstellungen und Bestwert speichern, Vollbild
+├── audio.rs       Musik mit Überblendung, Sounds mit Drosselung und Stimmen-Limit
+├── i18n.rs        Übersetzungen (Deutsch/Englisch) für die Menüs
+├── title.rs       Lebendige Szene im Hauptmenü
+├── fruit_art.rs   Gezeichnete Frucht-Grafiken mit Gesichtern
+├── animal_bodies.rs Ganzkörper-Tiere für die Detailansicht (Kenney-Kopf + gezeichneter Körper)
 ├── config.rs      Werte aller Früchte und Tiere (Balancing)
 ├── giraffe.rs     Zungenzug und Halsschwung
 ├── hippo.rs       Bissfolge und Flächenangriff
@@ -137,8 +147,25 @@ src/
     ├── hud.rs     Herzen, Geld, Wellen-Knopf
     ├── shop.rs    Shop-Leiste mit Tier-Karten
     ├── sidebar.rs Seitenleiste: Tier-Infos und Verkaufen
-    └── menu.rs    Hauptmenü und Game-Over-Bildschirm
+    ├── menu.rs    Hauptmenü, Credits und Game-Over-Bildschirm
+    ├── animals_panel.rs Tier-Übersicht mit Werten, Stärken und Schwächen
+    ├── animal_detail.rs Detailansicht eines Tiers mit Bühne und Pfeilen
+    ├── settings_panel.rs Einstellungen (Lautstärke, Vollbild, Sprache)
+    ├── pause.rs   Pausemenü
+    └── fade.rs    Überblendungen zwischen den Bildschirmen
+tools/
+└── gen_audio.py   Erzeugt alle Sounds und die Musik (Python + numpy)
 ```
+
+## Audio
+
+Alle Sounds laufen über `src/audio.rs`. Spielcode schickt nur eine Nachricht, z. B. `PlaySfx(Sfx::Place)`.
+
+- **Musik:** ruhiger Menü-Track, schnellerer Spiel-Track. Wechsel mit 1,5 s Überblendung. In der Pause und bei wichtigen Ereignissen (Welle, Boss, Game Over) wird die Musik leiser.
+- **Sounds:** jeder Sound hat Mindestabstand, maximale Anzahl gleichzeitig und leichte Zufalls-Tonhöhe. Bei vielen Sounds werden Schüsse und kleine Squishes zuerst weggelassen.
+- **Regler:** Gesamt, Musik, Spiel, Menüs. Änderungen wirken sofort und werden gespeichert.
+- **Browser:** Ton startet nach dem ersten Klick oder Tastendruck (Skript in `index.html`).
+- **Neu erzeugen:** `python3 tools/gen_audio.py` (braucht `numpy`).
 
 **Anpassen:**
 - Balancing: `src/config.rs`
@@ -148,6 +175,7 @@ src/
 ## Credits
 
 - Tier-Grafiken: [Animal Pack](https://kenney.nl/assets/animal-pack) von Kenney (CC0)
+- Musik und Sounds: selbst erzeugt mit `tools/gen_audio.py` (CC0, siehe `assets/audio/LICENSE.md`)
 - Schrift: [Fira Sans](https://github.com/mozilla/Fira) von Mozilla (SIL Open Font License 1.1)
 
 ## Roadmap
@@ -159,7 +187,10 @@ src/
 - [x] Shop-Leiste, Seitenleiste, Reichweitenanzeige
 - [x] Herzen-Anzeige, Schaden abhängig von der Frucht
 - [x] Startmenü, Pausen zwischen Wellen, Neustart
-- [ ] Grafiken für die Früchte
-- [ ] Sound
+- [x] Animiertes Hauptmenü, Einstellungen, Pausemenü, Bestwert
+- [x] Grafiken für die Früchte
+- [x] Musik (Menü und Spiel) und Sounds
+- [ ] Spielstand speichern / Fortsetzen
+- [ ] Englische Texte im Spiel (Shop, Seitenleiste)
 - [ ] Neue Upgrades für die Tiere
 - [ ] Deployment (GitHub Pages / itch.io)

@@ -15,6 +15,7 @@ use crate::{
     parrot::Parrot,
     tower::{TOWER_SIZE, Tower, cursor_world_pos},
     tower_models::{joint, mesh},
+    view::MainCamera,
 };
 
 const CLICK_RADIUS: f32 = 19.0;
@@ -503,7 +504,7 @@ fn spawn_pile(
 pub(super) fn animate_piles(
     time: Res<Time>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
-    camera: Option<Single<(&Camera, &GlobalTransform), With<Camera2d>>>,
+    camera: Option<Single<(&Camera, &GlobalTransform), With<MainCamera>>>,
     mut piles: Query<(Entity, &Transform, &mut Pile)>,
     mut visuals: Query<&mut Transform, Without<Pile>>,
     mut labels: Query<(&mut Text2d, &mut Visibility)>,
@@ -635,6 +636,8 @@ mod tests {
                 Vec2::new(-200.0, 100.0),
                 Vec2::new(200.0, 100.0),
             ]))
+            .init_resource::<crate::fruit_art::FruitArt>()
+            .add_message::<crate::audio::PlaySfx>()
             .add_message::<MealFinished>()
             .add_systems(PreStartup, prepare_assets)
             .add_systems(Update, (kill_fruits, queue_piles, advance_gestures).chain())

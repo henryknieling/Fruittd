@@ -2,6 +2,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::picking::hover::HoverMap;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+
+use crate::audio::{PlaySfx, Sfx};
 use bevy::window::PrimaryWindow;
 
 use crate::{
@@ -15,6 +17,7 @@ use crate::{
     monkey::{self, Monkey, MonkeyAssets},
     parrot::{self, Parrot, ParrotAssets},
     snake::{self, Snake, SnakeAssets},
+    view::MainCamera,
 };
 
 pub const TOWER_SIZE: f32 = 46.0;
@@ -82,7 +85,7 @@ impl Plugin for TowerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Placing>()
             .init_resource::<SelectedTower>()
-            .add_systems(PreStartup, load_sprites)
+            .init_resource::<AnimalSprites>()
             .add_systems(Startup, spawn_indicators)
             .add_systems(
                 OnEnter(GameState::Playing),
@@ -99,12 +102,15 @@ impl Plugin for TowerPlugin {
     }
 }
 
-fn load_sprites(mut commands: Commands, assets: Res<AssetServer>) {
-    let map = AnimalKind::ALL
-        .iter()
-        .map(|k| (*k, assets.load(k.info().sprite)))
-        .collect();
-    commands.insert_resource(AnimalSprites(map));
+impl FromWorld for AnimalSprites {
+    fn from_world(world: &mut World) -> Self {
+        let assets = world.resource::<AssetServer>();
+        let map = AnimalKind::ALL
+            .iter()
+            .map(|k| (*k, assets.load(k.info().sprite)))
+            .collect();
+        AnimalSprites(map)
+    }
 }
 
 fn spawn_indicators(
@@ -136,7 +142,9 @@ fn spawn_indicators(
         .id();
     for kind in AnimalKind::ALL {
         let model = models.spawn(&mut commands, kind, preview);
-        commands.entity(model).insert((ModelPreview(kind), Visibility::Hidden));
+        commands
+            .entity(model)
+            .insert((ModelPreview(kind), Visibility::Hidden));
     }
 }
 
@@ -168,10 +176,11 @@ fn can_place(
         && occupied.all(|center| center.distance(pos) >= TOWER_SIZE)
 }
 
-fn select_with_keys(
+pub fn select_with_keys(
     keys: Res<ButtonInput<KeyCode>>,
     mut placing: ResMut<Placing>,
     mut selected: ResMut<SelectedTower>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     let digits = [
         KeyCode::Digit1,
@@ -185,6 +194,7 @@ fn select_with_keys(
         if keys.just_pressed(*key) {
             placing.0 = Some(kind);
             selected.0 = None;
+            sfx.write(PlaySfx(Sfx::Select));
         }
     }
     if keys.just_pressed(KeyCode::Escape) {
@@ -197,7 +207,7 @@ fn world_click(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     hover: Res<HoverMap>,
     ui_nodes: Query<(), With<Node>>,
     models: TowerModels,
@@ -209,6 +219,7 @@ fn world_click(
     towers: Query<&Transform, With<Tower>>,
     tower_entities: Query<(Entity, &Transform, &Tower)>,
     mut piles: Query<(Entity, &Transform, &mut Pile)>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     if mouse.just_pressed(MouseButton::Right) {
         placing.0 = None;
@@ -240,6 +251,9 @@ fn world_click(
             let tower = spawn_tower(&mut commands, &models, kind, pos);
             placing.0 = None;
             selected.0 = Some(tower);
+            sfx.write(PlaySfx(Sfx::Place));
+        } else {
+            sfx.write(PlaySfx(Sfx::Denied));
         }
         return;
     }
@@ -261,6 +275,9 @@ fn world_click(
             })
         })
         .map(|(e, _, _)| e);
+    if selected.0.is_some() {
+        sfx.write(PlaySfx(Sfx::Select));
+    }
 }
 
 fn spawn_tower(
@@ -318,7 +335,7 @@ pub fn sell_tower(commands: &mut Commands, entity: Entity, tower: &Tower, bank: 
 fn update_indicators(
     state: Res<State<GameState>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     placing: Res<Placing>,
     selected: Res<SelectedTower>,
     path: Res<Path>,
@@ -436,7 +453,6 @@ fn update_indicators(
         _ => **r_vis = Visibility::Hidden,
     }
 }
-
 
 #[cfg(test)]
 mod tests {

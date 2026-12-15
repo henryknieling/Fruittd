@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 
 /// Fruits from small (weak) to large (strong).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FruitKind {
     Grape,
     Strawberry,
@@ -24,6 +24,15 @@ pub struct FruitStats {
 }
 
 impl FruitKind {
+    pub const ALL: [FruitKind; 6] = [
+        FruitKind::Grape,
+        FruitKind::Strawberry,
+        FruitKind::Banana,
+        FruitKind::Apple,
+        FruitKind::Pineapple,
+        FruitKind::Watermelon,
+    ];
+
     /// Large fruits (apple and up).
     pub fn is_big(self) -> bool {
         self >= FruitKind::Apple
@@ -184,6 +193,19 @@ impl AnimalKind {
             Self::Elephant => Some(5),
             Self::Hippo => Some(7),
             Self::Snake => None,
+        }
+    }
+
+    /// Width / height of the sprite.
+    pub fn aspect(self) -> f32 {
+        use AnimalKind::*;
+        match self {
+            Monkey => 336.0 / 285.0,
+            Hippo => 294.0 / 293.0,
+            Giraffe => 334.0 / 350.0,
+            Elephant => 376.0 / 310.0,
+            Snake => 284.0 / 321.0,
+            Parrot => 284.0 / 285.0,
         }
     }
 

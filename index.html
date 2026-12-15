@@ -3,6 +3,32 @@
   <head>
     <meta charset="utf-8" />
     <title>Fruittd</title>
+    <script>
+      // Browsers start audio suspended until the first user input.
+      // Resume every AudioContext on input (same approach as Bevy's web examples).
+      (function () {
+        const contexts = [];
+        const events = ["click", "contextmenu", "auxclick", "dblclick", "mousedown",
+          "mouseup", "pointerup", "touchend", "keydown", "keyup"];
+        self.AudioContext = new Proxy(self.AudioContext, {
+          construct(target, args) {
+            const ctx = new target(...args);
+            contexts.push(ctx);
+            return ctx;
+          },
+        });
+        function resume() {
+          let running = 0;
+          for (const ctx of contexts) {
+            if (ctx.state !== "running") ctx.resume(); else running++;
+          }
+          if (running > 0 && running === contexts.length) {
+            events.forEach((e) => document.removeEventListener(e, resume));
+          }
+        }
+        events.forEach((e) => document.addEventListener(e, resume));
+      })();
+    </script>
     <link data-trunk rel="rust" data-wasm-opt="s" />
     <link data-trunk rel="copy-dir" href="assets" />
     <style>
