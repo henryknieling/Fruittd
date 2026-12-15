@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::picking::hover::HoverMap;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -6,11 +7,14 @@ use bevy::window::PrimaryWindow;
 use crate::{
     GameEntity, GameState,
     config::{AnimalKind, TowerStats},
-    economy::Bank,
-    enemy::Fruit,
-    map::{PATH_WIDTH, Path, in_play_area},
-    projectile::Projectile,
-    upgrades::{compute_stats, next_upgrade, sell_value},
+    economy::{Bank, Digestion, Pile, claim_pile},
+    elephant::{self, Elephant, ElephantAssets},
+    giraffe::{self, Giraffe, GiraffeAssets, HEAD_OFFSET, SWING_RANGE},
+    hippo::{self, Hippo, HippoAssets},
+    map::{PATH_WIDTH, Path, WaterAreas, in_play_area},
+    monkey::{self, Monkey, MonkeyAssets},
+    parrot::{self, Parrot, ParrotAssets},
+    snake::{self, Snake, SnakeAssets},
 };
 
 pub const TOWER_SIZE: f32 = 46.0;
@@ -18,18 +22,13 @@ pub const TOWER_SIZE: f32 = 46.0;
 #[derive(Component)]
 pub struct Tower {
     pub kind: AnimalKind,
-    /// Upgrade tier per path.
-    pub tiers: [u8; 3],
-    /// Total money spent (used for the sell value).
-    pub spent: u32,
-    pub cooldown: Timer,
 }
 
 /// Animal currently being placed.
 #[derive(Resource, Default)]
 pub struct Placing(pub Option<AnimalKind>);
 
-/// Clicked tower whose upgrades are shown in the sidebar.
+/// Clicked tower whose stats are shown in the sidebar.
 #[derive(Resource, Default)]
 pub struct SelectedTower(pub Option<Entity>);
 
@@ -46,7 +45,36 @@ impl AnimalSprites {
 struct PlacementPreview;
 
 #[derive(Component)]
+struct ModelPreview(AnimalKind);
+
+#[derive(SystemParam)]
+struct TowerModels<'w> {
+    giraffe: Res<'w, GiraffeAssets>,
+    hippo: Res<'w, HippoAssets>,
+    elephant: Res<'w, ElephantAssets>,
+    monkey: Res<'w, MonkeyAssets>,
+    snake: Res<'w, SnakeAssets>,
+    parrot: Res<'w, ParrotAssets>,
+}
+
+impl TowerModels<'_> {
+    fn spawn(&self, commands: &mut Commands, kind: AnimalKind, parent: Entity) -> Entity {
+        match kind {
+            AnimalKind::Monkey => monkey::spawn_model(commands, &self.monkey, parent),
+            AnimalKind::Giraffe => giraffe::spawn_model(commands, &self.giraffe, parent),
+            AnimalKind::Hippo => hippo::spawn_model(commands, &self.hippo, parent),
+            AnimalKind::Elephant => elephant::spawn_model(commands, &self.elephant, parent),
+            AnimalKind::Snake => snake::spawn_model(commands, &self.snake, parent),
+            AnimalKind::Parrot => parrot::spawn_model(commands, &self.parrot, parent),
+        }
+    }
+}
+
+#[derive(Component)]
 struct RangeIndicator;
+
+#[derive(Component)]
+struct SwingRangeIndicator;
 
 pub struct TowerPlugin;
 
@@ -65,7 +93,7 @@ impl Plugin for TowerPlugin {
             )
             .add_systems(
                 Update,
-                (select_with_keys, world_click, shoot).run_if(in_state(GameState::Playing)),
+                (select_with_keys, world_click).run_if(in_state(GameState::Playing)),
             )
             .add_systems(Update, update_indicators);
     }
@@ -83,7 +111,15 @@ fn spawn_indicators(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
+    models: TowerModels,
 ) {
+    commands.spawn((
+        SwingRangeIndicator,
+        Mesh2d(meshes.add(Annulus::new(SWING_RANGE - 1.8, SWING_RANGE))),
+        MeshMaterial2d(materials.add(Color::srgba(1.0, 0.81, 0.29, 0.85))),
+        Transform::from_xyz(0.0, 0.0, 1.6),
+        Visibility::Hidden,
+    ));
     commands.spawn((
         RangeIndicator,
         Mesh2d(meshes.add(Circle::new(1.0))),
@@ -91,15 +127,17 @@ fn spawn_indicators(
         Transform::from_xyz(0.0, 0.0, 1.5),
         Visibility::Hidden,
     ));
-    commands.spawn((
-        PlacementPreview,
-        Sprite {
-            custom_size: Some(Vec2::splat(TOWER_SIZE)),
-            ..default()
-        },
-        Transform::from_xyz(0.0, 0.0, 5.0),
-        Visibility::Hidden,
-    ));
+    let preview = commands
+        .spawn((
+            PlacementPreview,
+            Transform::from_xyz(0.0, 0.0, 5.0),
+            Visibility::Hidden,
+        ))
+        .id();
+    for kind in AnimalKind::ALL {
+        let model = models.spawn(&mut commands, kind, preview);
+        commands.entity(model).insert((ModelPreview(kind), Visibility::Hidden));
+    }
 }
 
 pub fn cursor_world_pos(window: &Window, camera: (&Camera, &GlobalTransform)) -> Option<Vec2> {
@@ -117,12 +155,17 @@ fn pointer_over_ui(hover: &HoverMap, nodes: &Query<(), With<Node>>) -> bool {
         .any(|e| nodes.contains(*e))
 }
 
-fn can_place(pos: Vec2, path: &Path, towers: &Query<&Transform, With<Tower>>) -> bool {
+fn can_place(
+    kind: AnimalKind,
+    pos: Vec2,
+    path: &Path,
+    water: &WaterAreas,
+    mut occupied: impl Iterator<Item = Vec2>,
+) -> bool {
     in_play_area(pos)
         && path.distance_to(pos) >= (PATH_WIDTH + TOWER_SIZE) / 2.0
-        && towers
-            .iter()
-            .all(|t| t.translation.truncate().distance(pos) >= TOWER_SIZE)
+        && (kind.can_place_in_water() || !water.overlaps(pos, TOWER_SIZE / 2.0))
+        && occupied.all(|center| center.distance(pos) >= TOWER_SIZE)
 }
 
 fn select_with_keys(
@@ -154,16 +197,18 @@ fn world_click(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
     hover: Res<HoverMap>,
     ui_nodes: Query<(), With<Node>>,
-    sprites: Res<AnimalSprites>,
+    models: TowerModels,
     path: Res<Path>,
+    water: Res<WaterAreas>,
     mut placing: ResMut<Placing>,
     mut selected: ResMut<SelectedTower>,
     mut bank: ResMut<Bank>,
     towers: Query<&Transform, With<Tower>>,
-    tower_entities: Query<(Entity, &Transform), With<Tower>>,
+    tower_entities: Query<(Entity, &Transform, &Tower)>,
+    mut piles: Query<(Entity, &Transform, &mut Pile)>,
 ) {
     if mouse.just_pressed(MouseButton::Right) {
         placing.0 = None;
@@ -176,12 +221,23 @@ fn world_click(
     let Some(pos) = cursor_world_pos(&window, *camera) else {
         return;
     };
+    if claim_pile(&mut commands, &mut bank, &mut piles, pos) {
+        return;
+    }
 
     if let Some(kind) = placing.0 {
         let cost = kind.info().cost;
-        if can_place(pos, &path, &towers) && bank.money >= cost {
+        if bank.money >= cost
+            && can_place(
+                kind,
+                pos,
+                &path,
+                &water,
+                towers.iter().map(|tf| tf.translation.truncate()),
+            )
+        {
             bank.money -= cost;
-            let tower = spawn_tower(&mut commands, &sprites, kind, pos);
+            let tower = spawn_tower(&mut commands, &models, kind, pos);
             placing.0 = None;
             selected.0 = Some(tower);
         }
@@ -190,79 +246,94 @@ fn world_click(
 
     selected.0 = tower_entities
         .iter()
-        .find(|(_, t)| t.translation.truncate().distance(pos) < TOWER_SIZE / 2.0)
-        .map(|(e, _)| e);
+        .find(|(_, t, _)| t.translation.truncate().distance(pos) < TOWER_SIZE / 2.0)
+        .or_else(|| {
+            tower_entities.iter().find(|(_, t, tower)| {
+                let head = t.translation.truncate() + HEAD_OFFSET;
+                (tower.kind == AnimalKind::Giraffe && head.distance(pos) < 24.0)
+                    || (matches!(
+                        tower.kind,
+                        AnimalKind::Monkey
+                            | AnimalKind::Hippo
+                            | AnimalKind::Elephant
+                            | AnimalKind::Snake
+                    ) && t.translation.truncate().distance(pos) < 33.0)
+            })
+        })
+        .map(|(e, _, _)| e);
 }
 
 fn spawn_tower(
     commands: &mut Commands,
-    sprites: &AnimalSprites,
+    models: &TowerModels,
     kind: AnimalKind,
     pos: Vec2,
 ) -> Entity {
-    let stats = compute_stats(kind, [0; 3]);
-    commands
+    let stats = kind.info().base;
+    let entity = commands
         .spawn((
             GameEntity,
-            Tower {
-                kind,
-                tiers: [0; 3],
-                spent: kind.info().cost,
-                cooldown: Timer::from_seconds(stats.cooldown, TimerMode::Once),
-            },
+            Tower { kind },
             stats,
-            Sprite {
-                image: sprites.get(kind),
-                custom_size: Some(Vec2::splat(TOWER_SIZE)),
-                ..default()
-            },
             Transform::from_translation(pos.extend(2.0)),
+            Visibility::Inherited,
         ))
-        .id()
+        .id();
+    if kind.digestion_capacity().is_some() {
+        commands.entity(entity).insert(Digestion::default());
+    }
+    match kind {
+        AnimalKind::Monkey => {
+            commands.entity(entity).insert(Monkey::default());
+        }
+        AnimalKind::Giraffe => {
+            commands.entity(entity).insert(Giraffe::default());
+        }
+        AnimalKind::Hippo => {
+            commands.entity(entity).insert(Hippo::default());
+        }
+        AnimalKind::Elephant => {
+            commands.entity(entity).insert(Elephant::default());
+        }
+        AnimalKind::Snake => {
+            commands.entity(entity).insert(Snake::default());
+        }
+        AnimalKind::Parrot => {
+            commands.entity(entity).insert(Parrot::default());
+        }
+    }
+    models.spawn(commands, kind, entity);
+    entity
 }
 
-/// Buys the next tier of a path. Returns `true` on success.
-pub fn buy_upgrade(
-    tower: &mut Tower,
-    stats: &mut TowerStats,
-    bank: &mut Bank,
-    path: usize,
-) -> bool {
-    let Some(upgrade) = next_upgrade(tower.kind, tower.tiers, path) else {
-        return false;
-    };
-    if bank.money < upgrade.cost {
-        return false;
-    }
-    bank.money -= upgrade.cost;
-    tower.spent += upgrade.cost;
-    tower.tiers[path] += 1;
-    *stats = compute_stats(tower.kind, tower.tiers);
-    true
+pub fn sell_value(kind: AnimalKind) -> u32 {
+    (kind.info().cost as f32 * 0.70).round() as u32
 }
 
 pub fn sell_tower(commands: &mut Commands, entity: Entity, tower: &Tower, bank: &mut Bank) {
-    bank.money += sell_value(tower.spent);
+    bank.money += sell_value(tower.kind);
     commands.entity(entity).despawn();
 }
 
 fn update_indicators(
     state: Res<State<GameState>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
     placing: Res<Placing>,
     selected: Res<SelectedTower>,
-    sprites: Res<AnimalSprites>,
     path: Res<Path>,
+    water: Res<WaterAreas>,
     bank: Res<Bank>,
     towers: Query<&Transform, With<Tower>>,
-    tower_stats: Query<(&Transform, &TowerStats), With<Tower>>,
+    tower_stats: Query<(&Transform, &TowerStats, &Tower)>,
     mut preview: Single<
-        (&mut Sprite, &mut Transform, &mut Visibility),
+        (&mut Transform, &mut Visibility),
         (
             With<PlacementPreview>,
             Without<Tower>,
             Without<RangeIndicator>,
+            Without<SwingRangeIndicator>,
+            Without<ModelPreview>,
         ),
     >,
     mut range: Single<
@@ -275,24 +346,59 @@ fn update_indicators(
             With<RangeIndicator>,
             Without<Tower>,
             Without<PlacementPreview>,
+            Without<SwingRangeIndicator>,
+            Without<ModelPreview>,
+        ),
+    >,
+    mut swing_range: Single<
+        (&mut Transform, &mut Visibility),
+        (
+            With<SwingRangeIndicator>,
+            Without<Tower>,
+            Without<PlacementPreview>,
+            Without<RangeIndicator>,
+            Without<ModelPreview>,
+        ),
+    >,
+    mut model_previews: Query<
+        (&ModelPreview, &mut Visibility),
+        (
+            Without<PlacementPreview>,
+            Without<RangeIndicator>,
+            Without<SwingRangeIndicator>,
         ),
     >,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
     let playing = *state.get() == GameState::Playing;
     let cursor = cursor_world_pos(&window, *camera);
-    let (p_sprite, p_tf, p_vis) = &mut *preview;
+    let (p_tf, p_vis) = &mut *preview;
     let (r_tf, r_vis, r_mat) = &mut *range;
+    let (s_tf, s_vis) = &mut *swing_range;
+    **s_vis = Visibility::Hidden;
 
     let placing_at = placing.0.filter(|_| playing).zip(cursor);
-    if let Some((kind, pos)) = placing_at {
-        let ok = can_place(pos, &path, &towers) && bank.money >= kind.info().cost;
-        p_sprite.image = sprites.get(kind);
-        p_sprite.color = if ok {
-            Color::srgba(1.0, 1.0, 1.0, 0.8)
+    for (model, mut visibility) in &mut model_previews {
+        let visible = placing_at.is_some_and(|(kind, _)| kind == model.0);
+        *visibility = if visible {
+            Visibility::Inherited
         } else {
-            Color::srgba(1.0, 0.3, 0.3, 0.6)
+            Visibility::Hidden
         };
+    }
+    if let Some((kind, pos)) = placing_at {
+        let ok = bank.money >= kind.info().cost
+            && can_place(
+                kind,
+                pos,
+                &path,
+                &water,
+                towers.iter().map(|tf| tf.translation.truncate()),
+            );
+        if kind == AnimalKind::Giraffe {
+            s_tf.translation = pos.extend(1.6);
+            **s_vis = Visibility::Visible;
+        }
         p_tf.translation = pos.extend(5.0);
         **p_vis = Visibility::Visible;
 
@@ -300,10 +406,12 @@ fn update_indicators(
         r_tf.scale = Vec3::splat(kind.info().base.range);
         **r_vis = Visibility::Visible;
         if let Some(mut mat) = materials.get_mut(&r_mat.0) {
-            mat.color = if ok {
-                Color::srgba(1.0, 1.0, 1.0, 0.15)
-            } else {
+            mat.color = if !ok {
                 Color::srgba(1.0, 0.2, 0.2, 0.2)
+            } else if kind == AnimalKind::Giraffe {
+                Color::srgba(1.0, 0.48, 0.73, 0.16)
+            } else {
+                Color::srgba(1.0, 1.0, 1.0, 0.15)
             };
         }
         return;
@@ -311,65 +419,71 @@ fn update_indicators(
 
     **p_vis = Visibility::Hidden;
     match selected.0.and_then(|e| tower_stats.get(e).ok()) {
-        Some((tf, stats)) => {
+        Some((tf, stats, tower)) if playing => {
             r_tf.translation = tf.translation.truncate().extend(1.5);
             r_tf.scale = Vec3::splat(stats.range);
             **r_vis = Visibility::Visible;
             if let Some(mut mat) = materials.get_mut(&r_mat.0) {
-                mat.color = Color::srgba(1.0, 1.0, 1.0, 0.15);
+                mat.color = if tower.kind == AnimalKind::Giraffe {
+                    s_tf.translation = tf.translation.truncate().extend(1.6);
+                    **s_vis = Visibility::Visible;
+                    Color::srgba(1.0, 0.48, 0.73, 0.16)
+                } else {
+                    Color::srgba(1.0, 1.0, 1.0, 0.15)
+                };
             }
         }
-        None => **r_vis = Visibility::Hidden,
+        _ => **r_vis = Visibility::Hidden,
     }
 }
 
-fn shoot(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
-    mut towers: Query<(&mut Tower, &TowerStats, &Transform)>,
-    fruits: Query<(Entity, &Fruit, &Transform)>,
-) {
-    for (mut tower, stats, tf) in &mut towers {
-        tower.cooldown.tick(time.delta());
-        if !tower.cooldown.is_finished() {
-            continue;
-        }
-        let pos = tf.translation.truncate();
-        // Targets: the fruits in range that are furthest along.
-        let mut targets: Vec<_> = fruits
-            .iter()
-            .filter(|(_, _, t)| t.translation.truncate().distance(pos) <= stats.range)
-            .map(|(e, f, _)| (e, f.progress))
-            .collect();
-        if targets.is_empty() {
-            continue;
-        }
-        targets.sort_by(|a, b| b.1.total_cmp(&a.1));
-        tower.cooldown = Timer::from_seconds(stats.cooldown, TimerMode::Once);
 
-        let color = projectile_color(tower.kind);
-        for i in 0..stats.multishot as usize {
-            let target = targets[i % targets.len()].0;
-            commands.spawn((
-                GameEntity,
-                Projectile::new(target, stats),
-                Mesh2d(meshes.add(Circle::new(5.0))),
-                MeshMaterial2d(materials.add(color)),
-                Transform::from_translation(pos.extend(3.0)),
-            ));
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn projectile_color(kind: AnimalKind) -> Color {
-    match kind {
-        AnimalKind::Monkey => Color::srgb(0.45, 0.3, 0.15),
-        AnimalKind::Hippo => Color::srgb(0.6, 0.4, 0.6),
-        AnimalKind::Giraffe => Color::srgb(0.95, 0.75, 0.3),
-        AnimalKind::Elephant => Color::srgb(0.3, 0.6, 1.0),
-        AnimalKind::Snake => Color::srgb(0.4, 0.9, 0.2),
-        AnimalKind::Parrot => Color::srgb(1.0, 0.2, 0.3),
+    #[test]
+    fn hippo_can_use_water_but_still_needs_space_away_from_the_path() {
+        let path = Path(vec![Vec2::new(-200.0, 0.0), Vec2::new(200.0, 0.0)]);
+        let water = WaterAreas(vec![Rect::from_corners(
+            Vec2::new(-80.0, 0.0),
+            Vec2::new(80.0, 130.0),
+        )]);
+        let in_water = Vec2::new(0.0, 70.0);
+        assert!(can_place(
+            AnimalKind::Hippo,
+            in_water,
+            &path,
+            &water,
+            [].into_iter()
+        ));
+        assert!(!can_place(
+            AnimalKind::Monkey,
+            in_water,
+            &path,
+            &water,
+            [].into_iter()
+        ));
+        assert!(can_place(
+            AnimalKind::Monkey,
+            Vec2::new(120.0, 70.0),
+            &path,
+            &water,
+            [].into_iter()
+        ));
+        assert!(!can_place(
+            AnimalKind::Hippo,
+            in_water,
+            &path,
+            &water,
+            [in_water].into_iter()
+        ));
+        assert!(!can_place(
+            AnimalKind::Hippo,
+            Vec2::ZERO,
+            &path,
+            &water,
+            [].into_iter()
+        ));
     }
 }

@@ -1,6 +1,10 @@
+mod piles;
+
 use bevy::prelude::*;
 
-use crate::{GameEntity, GameState};
+use crate::{GameEntity, GameState, config::FruitKind, projectile::kill_fruits};
+
+pub(crate) use piles::{Digestion, Pile, RumpRig, claim_pile};
 
 pub const START_MONEY: u32 = 200;
 /// Lives = half hearts. 20 lives = 10 hearts.
@@ -34,9 +38,15 @@ pub struct LifeLost {
     pub pos: Vec2,
 }
 
-/// Rising "-X" damage number in the game world.
+#[derive(Message)]
+pub(crate) struct MealFinished {
+    pub owner: Entity,
+    pub kind: FruitKind,
+}
+
+/// Rising damage or reward number in the game world.
 #[derive(Component)]
-struct FloatingText(Timer);
+pub(crate) struct FloatingText(pub Timer);
 
 pub struct EconomyPlugin;
 
@@ -44,6 +54,8 @@ impl Plugin for EconomyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Bank>()
             .add_message::<LifeLost>()
+            .add_message::<MealFinished>()
+            .add_systems(PreStartup, piles::prepare_assets)
             .add_systems(OnEnter(GameState::Playing), |mut bank: ResMut<Bank>| {
                 *bank = Bank::default();
             })
@@ -51,6 +63,24 @@ impl Plugin for EconomyPlugin {
                 Update,
                 (lose_lives, check_game_over)
                     .chain()
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                (piles::queue_piles, piles::advance_gestures)
+                    .chain()
+                    .after(kill_fruits)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                PostUpdate,
+                (
+                    piles::lift_rumps,
+                    piles::release_piles,
+                    piles::animate_piles,
+                )
+                    .chain()
+                    .before(TransformSystems::Propagate)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(Update, animate_floating_text);

@@ -3,12 +3,18 @@
 
 mod config;
 mod economy;
+mod elephant;
 mod enemy;
+mod giraffe;
+mod hippo;
 mod map;
+mod monkey;
+mod parrot;
 mod projectile;
+mod snake;
 mod tower;
+mod tower_models;
 mod ui;
-mod upgrades;
 mod wave;
 
 use bevy::asset::AssetMetaCheck;
@@ -51,11 +57,18 @@ fn main() {
         .add_systems(Startup, |mut commands: Commands| {
             commands.spawn(Camera2d);
         })
+        .add_systems(Startup, tower_models::setup_camera)
         .add_systems(OnEnter(GameState::Playing), clear_game)
         .add_plugins((
             map::MapPlugin,
             economy::EconomyPlugin,
             enemy::EnemyPlugin,
+            elephant::ElephantPlugin,
+            giraffe::GiraffePlugin,
+            hippo::HippoPlugin,
+            monkey::MonkeyPlugin,
+            parrot::ParrotPlugin,
+            snake::SnakePlugin,
             tower::TowerPlugin,
             projectile::ProjectilePlugin,
             wave::WavePlugin,

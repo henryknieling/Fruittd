@@ -1,20 +1,21 @@
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 
-use super::{BUTTON_BG, GOLD, PANEL_BG, UiButton, set_text, shop::HoveredShop, spawn_button, text};
+use super::{GOLD, PANEL_BG, set_text, shop::HoveredShop, spawn_button, text};
 use crate::{
     config::{AnimalKind, TowerStats},
-    economy::Bank,
+    economy::{Bank, Digestion},
+    elephant::{TRUNK_RANGE, TUSK_DAMAGE, TUSK_RANGE},
+    giraffe::{SWING_RANGE, TONGUE_DAMAGE, swing_cooldown},
+    hippo::{BIG_BITE_MULTIPLIER, BIG_BITE_RADIUS},
     map::SIDEBAR_WIDTH,
-    tower::{AnimalSprites, Placing, SelectedTower, Tower, buy_upgrade, sell_tower},
-    upgrades::{MAX_TIER, can_upgrade, is_locked, next_upgrade, sell_value},
+    monkey::TAIL_RANGE,
+    parrot::SWIPE_RADIUS,
+    snake::{GRIP_COOLDOWN, GRIP_RANGE},
+    tower::{AnimalSprites, Placing, SelectedTower, Tower, sell_tower, sell_value},
 };
 
 const SELL_BG: Color = Color::srgb(0.6, 0.25, 0.2);
-const PIP_BOUGHT: Color = GOLD;
-const PIP_OPEN: Color = Color::srgb(0.45, 0.45, 0.45);
-const PIP_LOCKED: Color = Color::srgb(0.25, 0.15, 0.15);
-
 /// All sidebar texts, so a single system can fill them.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum SidebarText {
@@ -22,8 +23,6 @@ enum SidebarText {
     Desc,
     Stats,
     Help,
-    PathTitle(usize),
-    Upgrade(usize),
     Sell,
 }
 
@@ -31,21 +30,12 @@ enum SidebarText {
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Section {
     Animal,
-    Upgrades,
+    Sell,
     Help,
 }
 
 #[derive(Component)]
 struct SidebarImage;
-
-#[derive(Component)]
-struct Pip {
-    path: usize,
-    tier: u8,
-}
-
-#[derive(Component)]
-struct UpgradeButton(usize);
 
 pub struct SidebarPlugin;
 
@@ -130,10 +120,10 @@ fn setup_sidebar(mut commands: Commands) {
     ));
     commands.spawn((SidebarText::Stats, text("", 15.0), ChildOf(animal)));
 
-    // Upgrade paths and selling (only with a selected tower).
-    let upgrades = commands
+    // Selling is available for placed towers.
+    let sell_section = commands
         .spawn((
-            Section::Upgrades,
+            Section::Sell,
             Node {
                 flex_direction: FlexDirection::Column,
                 row_gap: px(6),
@@ -142,68 +132,9 @@ fn setup_sidebar(mut commands: Commands) {
             ChildOf(root),
         ))
         .id();
-    for path in 0..3 {
-        let row = commands
-            .spawn((
-                Node {
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    margin: UiRect::top(px(4)),
-                    ..default()
-                },
-                ChildOf(upgrades),
-            ))
-            .id();
-        commands.spawn((SidebarText::PathTitle(path), text("", 16.0), ChildOf(row)));
-        let pips = commands
-            .spawn((
-                Node {
-                    column_gap: px(3),
-                    ..default()
-                },
-                ChildOf(row),
-            ))
-            .id();
-        for tier in 0..MAX_TIER {
-            commands.spawn((
-                Pip { path, tier },
-                Node {
-                    width: px(14),
-                    height: px(14),
-                    border_radius: BorderRadius::all(px(3)),
-                    ..default()
-                },
-                BackgroundColor(PIP_OPEN),
-                ChildOf(pips),
-            ));
-        }
-        spawn_button(
-            &mut commands,
-            upgrades,
-            (SidebarText::Upgrade(path), text("", 14.0)),
-            BUTTON_BG,
-        )
-        .insert(UpgradeButton(path))
-        .observe(
-            move |click: On<PointerClick>,
-                  selected: Res<SelectedTower>,
-                  mut bank: ResMut<Bank>,
-                  mut towers: Query<(&mut Tower, &mut TowerStats)>| {
-                if click.button != PointerButton::Primary {
-                    return;
-                }
-                if let Some((mut tower, mut stats)) =
-                    selected.0.and_then(|e| towers.get_mut(e).ok())
-                {
-                    buy_upgrade(&mut tower, &mut stats, &mut bank, path);
-                }
-            },
-        );
-    }
-
     let sell = spawn_button(
         &mut commands,
-        upgrades,
+        sell_section,
         (SidebarText::Sell, text("", 16.0)),
         SELL_BG,
     )
@@ -239,12 +170,62 @@ fn fmt_num(v: f32) -> String {
     s.replace('.', ",")
 }
 
-fn stats_text(s: &TowerStats) -> String {
+fn stats_text(kind: AnimalKind, s: &TowerStats) -> String {
+    if kind == AnimalKind::Giraffe {
+        return format!(
+            "Halsschwung · {} Schaden\nRadius {} · alle {} s\nZunge · {} Schaden\nRadius {} · alle {} s",
+            fmt_num(s.damage),
+            fmt_num(SWING_RANGE),
+            fmt_num(swing_cooldown(s)),
+            fmt_num(TONGUE_DAMAGE),
+            fmt_num(s.range),
+            fmt_num(s.cooldown),
+        );
+    }
+    if kind == AnimalKind::Hippo {
+        return format!(
+            "Biss 1 und 2 · je {} Schaden\nGroßer Biss · {} Flächenschaden\nFlächenradius {}\nReichweite {} · Kombo alle {} s",
+            fmt_num(s.damage),
+            fmt_num(s.damage * BIG_BITE_MULTIPLIER),
+            fmt_num(BIG_BITE_RADIUS),
+            fmt_num(s.range),
+            fmt_num(s.cooldown),
+        );
+    }
+    if kind == AnimalKind::Elephant {
+        return format!(
+            "Stampfer · {} Flächenschaden\nRadius {} · alle {} s\nStoßzähne · {} Schaden\nReichweite {}\nRüssel · Reichweite {}\nGrößere Früchte dauern länger",
+            fmt_num(s.damage),
+            fmt_num(s.splash),
+            fmt_num(s.cooldown),
+            fmt_num(TUSK_DAMAGE),
+            fmt_num(TUSK_RANGE),
+            fmt_num(TRUNK_RANGE),
+        );
+    }
+    if kind == AnimalKind::Parrot {
+        return format!(
+            "Flügelschlag · {} Flächenschaden\nSchlagradius {} · Revier {}\nNest · 1 Traube oder Erdbeere\nFrisst, sobald das Revier frei ist",
+            fmt_num(s.damage),
+            fmt_num(SWIPE_RADIUS),
+            fmt_num(s.range),
+        );
+    }
     let mut lines = vec![
         format!("Schaden: {}", fmt_num(s.damage)),
         format!("Reichweite: {}", fmt_num(s.range)),
         format!("Angriffe/s: {}", fmt_num(1.0 / s.cooldown)),
     ];
+    if kind == AnimalKind::Monkey {
+        lines.push(format!("Schwanzgriff · Reichweite {}", fmt_num(TAIL_RANGE)));
+    }
+    if kind == AnimalKind::Snake {
+        lines.push(format!(
+            "Würgegriff · Reichweite {}\n{} s Erholung nach dem Griff",
+            fmt_num(GRIP_RANGE),
+            fmt_num(GRIP_COOLDOWN)
+        ));
+    }
     if s.multishot > 1 {
         lines.push(format!("Geschosse: {}", s.multishot));
     }
@@ -277,8 +258,8 @@ fn stats_text(s: &TowerStats) -> String {
 }
 
 const HELP: &str = "Wähle unten ein Tier aus und setze es per Klick neben den Weg.\n\n\
-Klicke ein platziertes Tier an, um Upgrades zu kaufen oder es zu verkaufen.\n\n\
-Jedes Tier hat 3 Upgrade-Pfade. Ein Pfad kann bis Stufe 5, ein zweiter bis Stufe 2 ausgebaut werden.\n\n\
+Klicke ein platziertes Tier an, um seine Werte zu sehen oder es zu verkaufen.\n\n\
+Klicke auf einen Haufen, um sein Geld einzusammeln.\n\n\
 Starte die nächste Welle oben rechts oder mit der Leertaste.\n\n\
 Esc / Rechtsklick: Auswahl abbrechen";
 
@@ -286,22 +267,19 @@ fn update_sidebar(
     selected: Res<SelectedTower>,
     placing: Res<Placing>,
     hovered: Res<HoveredShop>,
-    bank: Res<Bank>,
     sprites: Res<AnimalSprites>,
-    towers: Query<(&Tower, &TowerStats)>,
+    towers: Query<(&Tower, &TowerStats, Option<&Digestion>)>,
     mut texts: Query<(&SidebarText, &mut Text)>,
     mut sections: Query<(&Section, &mut Node)>,
     mut image: Single<&mut ImageNode, With<SidebarImage>>,
-    mut pips: Query<(&Pip, &mut BackgroundColor)>,
-    mut buttons: Query<(&UpgradeButton, &mut UiButton)>,
 ) {
     let tower = selected.0.and_then(|e| towers.get(e).ok());
-    let kind: Option<AnimalKind> = tower.map(|(t, _)| t.kind).or(hovered.0).or(placing.0);
+    let kind: Option<AnimalKind> = tower.map(|(t, _, _)| t.kind).or(hovered.0).or(placing.0);
 
     for (section, mut node) in &mut sections {
         let visible = match section {
             Section::Animal => kind.is_some(),
-            Section::Upgrades => tower.is_some(),
+            Section::Sell => tower.is_some(),
             Section::Help => kind.is_none(),
         };
         let display = if visible {
@@ -332,49 +310,20 @@ fn update_sidebar(
         let value = match (*t, tower) {
             (SidebarText::Title, _) => info.name.to_string(),
             (SidebarText::Desc, Some(_)) => info.desc.to_string(),
-            (SidebarText::Desc, None) => format!(
-                "{}\nKosten: {}$\nPfade: {}",
-                info.desc,
-                info.cost,
-                info.path_names.join(", ")
-            ),
-            (SidebarText::Stats, Some((_, s))) => stats_text(s),
-            (SidebarText::Stats, None) => stats_text(&info.base),
-            (SidebarText::PathTitle(p), _) => info.path_names[p].to_string(),
-            (SidebarText::Upgrade(p), Some((tw, _))) => match next_upgrade(kind, tw.tiers, p) {
-                Some(u) => format!("{} – {}$\n{}", u.name, u.cost, u.desc),
-                None if tw.tiers[p] >= MAX_TIER => "Voll ausgebaut".into(),
-                None => "Gesperrt".into(),
-            },
-            (SidebarText::Sell, Some((tw, _))) => {
-                format!("Verkaufen (+{}$)", sell_value(tw.spent))
+            (SidebarText::Desc, None) => format!("{}\nKosten: {}$", info.desc, info.cost),
+            (SidebarText::Stats, Some((_, s, digestion))) => {
+                let mut stats = stats_text(kind, s);
+                if let Some((digestion, capacity)) = digestion.zip(kind.digestion_capacity()) {
+                    stats.push_str(&format!("\nFutter für den nächsten Haufen · {}/{}", digestion.food, capacity));
+                }
+                stats
+            }
+            (SidebarText::Stats, None) => stats_text(kind, &info.base),
+            (SidebarText::Sell, Some((tw, _, _))) => {
+                format!("Verkaufen (+{}$)", sell_value(tw.kind))
             }
             _ => continue,
         };
         set_text(&mut text, value);
-    }
-
-    let Some((tw, _)) = tower else {
-        return;
-    };
-    for (pip, mut bg) in &mut pips {
-        let color = if pip.tier < tw.tiers[pip.path] {
-            PIP_BOUGHT
-        } else if is_locked(tw.tiers, pip.path)
-            || (pip.tier == tw.tiers[pip.path] && !can_upgrade(tw.tiers, pip.path))
-        {
-            PIP_LOCKED
-        } else {
-            PIP_OPEN
-        };
-        if bg.0 != color {
-            bg.0 = color;
-        }
-    }
-    for (btn, mut ui) in &mut buttons {
-        let enabled = next_upgrade(kind, tw.tiers, btn.0).is_some_and(|u| bank.money >= u.cost);
-        if ui.enabled != enabled {
-            ui.enabled = enabled;
-        }
     }
 }

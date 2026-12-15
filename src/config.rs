@@ -24,9 +24,20 @@ pub struct FruitStats {
 }
 
 impl FruitKind {
-    /// Large fruits (apple and up) take bonus damage from some upgrades.
+    /// Large fruits (apple and up).
     pub fn is_big(self) -> bool {
         self >= FruitKind::Apple
+    }
+
+    pub fn food_weight(self) -> u32 {
+        match self {
+            Self::Grape => 1,
+            Self::Strawberry => 2,
+            Self::Banana => 3,
+            Self::Apple => 4,
+            Self::Pineapple => 6,
+            Self::Watermelon => 8,
+        }
     }
 
     pub fn stats(self) -> FruitStats {
@@ -90,12 +101,12 @@ impl FruitKind {
     }
 }
 
-/// Combat stats of a tower. Base stats + upgrades give the effective stats.
+/// Combat stats of a tower.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct TowerStats {
     pub damage: f32,
     pub range: f32,
-    /// Seconds between shots.
+    /// Seconds between attacks or combos.
     pub cooldown: f32,
     pub projectile_speed: f32,
     /// Splash damage radius (0 = single target).
@@ -148,7 +159,6 @@ pub struct AnimalInfo {
     pub desc: &'static str,
     pub cost: u32,
     pub sprite: &'static str,
-    pub path_names: [&'static str; 3],
     pub base: TowerStats,
 }
 
@@ -162,63 +172,72 @@ impl AnimalKind {
         AnimalKind::Parrot,
     ];
 
+    pub fn can_place_in_water(self) -> bool {
+        self == Self::Hippo
+    }
+
+    pub fn digestion_capacity(self) -> Option<u32> {
+        match self {
+            Self::Parrot => Some(2),
+            Self::Monkey => Some(3),
+            Self::Giraffe => Some(4),
+            Self::Elephant => Some(5),
+            Self::Hippo => Some(7),
+            Self::Snake => None,
+        }
+    }
+
     pub fn info(self) -> AnimalInfo {
         use AnimalKind::*;
         match self {
             Monkey => AnimalInfo {
                 name: "Affe",
-                desc: "Günstiger Allrounder, wirft Nüsse.",
+                desc: "Wirft Nüsse und greift mit dem Schwanz Trauben, um sie zu fressen.",
                 cost: 40,
                 sprite: "animals/monkey.png",
-                path_names: ["Wurfarm", "Tempo", "Handel"],
                 base: TowerStats::base(1.0, 130.0, 0.6, 450.0),
             },
             Hippo => AnimalInfo {
                 name: "Nilpferd",
-                desc: "Sehr stark, aber kurze Reichweite.",
+                desc: "Zwei schnelle Bisse, dann ein großer Flächenbiss. Schluckt Früchte, die direkt im Maul zerbissen werden.",
                 cost: 100,
                 sprite: "animals/hippo.png",
-                path_names: ["Kraft", "Welle", "Wut"],
-                base: TowerStats::base(6.0, 100.0, 1.0, 500.0),
+                base: TowerStats::base(3.0, 100.0, 2.0, 0.0),
             },
             Giraffe => AnimalInfo {
                 name: "Giraffe",
-                desc: "Riesige Reichweite, wenig Schaden.",
+                desc: "Zieht entfernte Früchte in ihren Schlagbereich und nascht in Angriffspausen Trauben und Erdbeeren.",
                 cost: 80,
                 sprite: "animals/giraffe.png",
-                path_names: ["Scharfschütze", "Schnelligkeit", "Spucke"],
-                base: TowerStats::base(2.0, 300.0, 1.2, 700.0),
+                base: TowerStats::base(3.0, 245.0, 0.9, 300.0),
             },
             Elephant => AnimalInfo {
                 name: "Elefant",
-                desc: "Stampft und trifft alle Früchte in einem Bereich.",
+                desc: "Stampft, stößt mit den Stoßzähnen zu und frisst eine Frucht mit dem Rüssel.",
                 cost: 120,
                 sprite: "animals/elephant.png",
-                path_names: ["Stampfen", "Rüssel", "Herde"],
                 base: TowerStats {
-                    splash: 60.0,
-                    ..TowerStats::base(3.0, 120.0, 1.8, 300.0)
+                    splash: 72.0,
+                    ..TowerStats::base(3.0, 110.0, 1.8, 0.0)
                 },
             },
             Snake => AnimalInfo {
                 name: "Schlange",
-                desc: "Vergiftet und verlangsamt Früchte.",
+                desc: "Vergiftet Früchte mit einem schnellen Biss. Würgt eine Frucht auf dem Weg, bis ihre äußere Schicht aufbricht.",
                 cost: 60,
                 sprite: "animals/snake.png",
-                path_names: ["Gift", "Würgen", "Lauern"],
                 base: TowerStats {
                     slow: Some((0.6, 1.5)),
                     poison: Some((1.0, 2.0)),
-                    ..TowerStats::base(0.5, 120.0, 0.9, 350.0)
+                    ..TowerStats::base(0.5, 105.0, 0.9, 0.0)
                 },
             },
             Parrot => AnimalInfo {
                 name: "Papagei",
-                desc: "Schießt sehr schnell kleine Federn.",
+                desc: "Kreist um sein Nest, stürzt sich auf Früchte und schlägt mit den Flügeln zu.",
                 cost: 70,
                 sprite: "animals/parrot.png",
-                path_names: ["Feuerkraft", "Flug", "Plappern"],
-                base: TowerStats::base(0.7, 140.0, 0.2, 600.0),
+                base: TowerStats::base(1.5, 140.0, 0.65, 0.0),
             },
         }
     }

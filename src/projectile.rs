@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::{
     GameState,
     config::TowerStats,
-    economy::Bank,
+    economy::{Bank, MealFinished},
     enemy::{Fruit, spawn_fruit},
 };
 
@@ -22,6 +22,7 @@ pub struct Projectile {
     /// How many more fruits this projectile can hit.
     pub pierce_left: u32,
     pub hit: Vec<Entity>,
+    pub fallback_target: Option<Vec2>,
 }
 
 impl Projectile {
@@ -36,6 +37,7 @@ impl Projectile {
             big_bonus: s.big_bonus,
             pierce_left: s.pierce,
             hit: Vec::new(),
+            fallback_target: None,
         }
     }
 
@@ -68,22 +70,33 @@ impl Plugin for ProjectilePlugin {
     }
 }
 
-fn move_projectiles(
+pub(crate) fn move_projectiles(
     mut commands: Commands,
     time: Res<Time>,
     mut projectiles: Query<(Entity, &mut Projectile, &mut Transform), Without<Fruit>>,
     mut fruits: Query<(Entity, &mut Fruit, &Transform)>,
 ) {
     for (e, mut p, mut tf) in &mut projectiles {
-        let Ok((_, _, target_tf)) = fruits.get(p.target) else {
+        let target_pos = fruits
+            .get(p.target)
+            .ok()
+            .filter(|(_, fruit, _)| fruit.can_be_targeted() && (p.fallback_target.is_none() || fruit.meal.is_none()))
+            .map(|(_, _, tf)| tf.translation.truncate());
+        if let (Some(last), Some(actual)) = (&mut p.fallback_target, target_pos) {
+            *last = actual;
+        }
+        let Some(target) = target_pos.or(p.fallback_target) else {
             commands.entity(e).despawn();
             continue;
         };
-        let target = target_tf.translation.truncate();
         let pos = tf.translation.truncate();
         let step = p.speed * time.delta_secs();
         if pos.distance(target) > step {
             tf.translation += ((target - pos).normalize() * step).extend(0.0);
+            continue;
+        }
+        if target_pos.is_none() {
+            commands.entity(e).despawn();
             continue;
         }
         tf.translation = target.extend(3.0);
@@ -94,7 +107,7 @@ fn move_projectiles(
             } else {
                 fe == p.target
             };
-            if hit {
+            if hit && fruit.can_be_targeted() {
                 p.hit_fruit(&mut fruit);
             }
         }
@@ -107,7 +120,7 @@ fn move_projectiles(
             .then(|| {
                 fruits
                     .iter()
-                    .filter(|(fe, f, _)| !p.hit.contains(fe) && f.hp > 0.0)
+                    .filter(|(fe, f, _)| !p.hit.contains(fe) && f.can_be_targeted())
                     .map(|(fe, _, t)| (fe, t.translation.truncate().distance(target)))
                     .filter(|(_, d)| *d <= PIERCE_SEARCH)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -121,11 +134,12 @@ fn move_projectiles(
     }
 }
 
-fn kill_fruits(
+pub(crate) fn kill_fruits(
     mut commands: Commands,
     mut bank: ResMut<Bank>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
+    mut meals: MessageWriter<MealFinished>,
     fruits: Query<(Entity, &Fruit, &Transform)>,
 ) {
     for (e, fruit, tf) in &fruits {
@@ -133,9 +147,29 @@ fn kill_fruits(
             continue;
         }
         let s = fruit.kind.stats();
-        bank.money += s.reward;
         commands.entity(e).despawn();
+        if let Some(owner) = fruit.eaten_by() {
+            meals.write(MealFinished { owner, kind: fruit.kind });
+            continue;
+        }
+        bank.money += s.reward;
         if let Some((kind, count)) = s.splits_into {
+            let (position, next, progress) = fruit.pull.as_ref().map_or_else(
+                || {
+                    let position = fruit
+                        .meal
+                        .as_ref()
+                        .map_or(tf.translation.truncate(), |meal| meal.anchor);
+                    (position, fruit.next, fruit.progress)
+                },
+                |pull| {
+                    (
+                        pull.landing.position,
+                        pull.landing.next,
+                        pull.landing.progress,
+                    )
+                },
+            );
             for i in 0..count {
                 // Slightly staggered so the pieces don't overlap exactly.
                 let back = i as f32 * 14.0;
@@ -144,9 +178,9 @@ fn kill_fruits(
                     &mut meshes,
                     &mut materials,
                     kind,
-                    tf.translation.truncate(),
-                    fruit.next,
-                    fruit.progress - back,
+                    position,
+                    next,
+                    progress - back,
                 );
             }
         }
